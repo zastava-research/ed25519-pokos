@@ -1,0 +1,389 @@
+{
+  "profiles": [
+    {
+      "queries": 32,
+      "relation": "committed-root",
+      "layout": "reflected-packed",
+      "shape": {
+        "main_width": 1427,
+        "preprocessed_width": 528,
+        "log_trace_length": 10,
+        "columns_batched": 3462,
+        "constraints": 5829,
+        "max_degree": 4,
+        "quotient_chunks": 8,
+        "max_combo": 2
+      },
+      "regimes": [
+        {
+          "model": "unique-decoding",
+          "m": null,
+          "binding_term": "low-degree-test",
+          "bits": 42.552382325227235
+        },
+        {
+          "model": "list-decoding",
+          "m": 512,
+          "binding_term": "low-degree-test",
+          "bits": 63.954937779430125
+        },
+        {
+          "model": "random-words",
+          "m": null,
+          "binding_term": "batch-combination",
+          "bits": 98.24302677383454
+        }
+      ]
+    },
+    {
+      "queries": 144,
+      "relation": "rfc8032",
+      "layout": "complete-edwards",
+      "shape": {
+        "main_width": 2860,
+        "preprocessed_width": 778,
+        "log_trace_length": 10,
+        "constraints": 7131,
+        "quotient_chunks": 8,
+        "max_combo": 2,
+        "max_degree": 4,
+        "columns_batched": 6658
+      },
+      "regimes": [
+        {
+          "model": "unique-decoding",
+          "m": null,
+          "binding_term": "low-degree-test",
+          "bits": 131.38148411446127
+        },
+        {
+          "model": "list-decoding",
+          "m": 3,
+          "binding_term": "batch-combination",
+          "bits": 209.4608317113755
+        },
+        {
+          "model": "random-words",
+          "m": null,
+          "binding_term": "batch-combination",
+          "bits": 220.29934354708183
+        }
+      ]
+    },
+    {
+      "queries": 144,
+      "relation": "rfc8032",
+      "layout": "torsion-coset",
+      "shape": {
+        "main_width": 2219,
+        "preprocessed_width": 522,
+        "log_trace_length": 10,
+        "constraints": 6715,
+        "quotient_chunks": 8,
+        "max_combo": 2,
+        "max_degree": 4,
+        "columns_batched": 5120
+      },
+      "regimes": [
+        {
+          "model": "unique-decoding",
+          "m": null,
+          "binding_term": "low-degree-test",
+          "bits": 131.38148411446127
+        },
+        {
+          "model": "list-decoding",
+          "m": 3,
+          "binding_term": "batch-combination",
+          "bits": 209.8398418733023
+        },
+        {
+          "model": "random-words",
+          "m": null,
+          "binding_term": "batch-combination",
+          "bits": 220.6783537090086
+        }
+      ]
+    },
+    {
+      "queries": 144,
+      "relation": "rfc8032",
+      "layout": "reflected",
+      "shape": {
+        "main_width": 2219,
+        "preprocessed_width": 522,
+        "log_trace_length": 10,
+        "constraints": 6715,
+        "quotient_chunks": 8,
+        "max_combo": 2,
+        "max_degree": 4,
+        "columns_batched": 5120
+      },
+      "regimes": [
+        {
+          "model": "unique-decoding",
+          "m": null,
+          "binding_term": "low-degree-test",
+          "bits": 131.38148411446127
+        },
+        {
+          "model": "list-decoding",
+          "m": 3,
+          "binding_term": "batch-combination",
+          "bits": 209.8398418733023
+        },
+        {
+          "model": "random-words",
+          "m": null,
+          "binding_term": "batch-combination",
+          "bits": 220.6783537090086
+        }
+      ]
+    },
+    {
+      "queries": 144,
+      "relation": "rfc8032",
+      "layout": "complete-edwards-packed",
+      "shape": {
+        "main_width": 1875,
+        "preprocessed_width": 778,
+        "log_trace_length": 10,
+        "constraints": 4986,
+        "quotient_chunks": 8,
+        "max_combo": 2,
+        "max_degree": 4,
+        "columns_batched": 4688
+      },
+      "regimes": [
+        {
+          "model": "unique-decoding",
+          "m": null,
+          "binding_term": "low-degree-test",
+          "bits": 131.38148411446127
+        },
+        {
+          "model": "list-decoding",
+          "m": 3,
+          "binding_term": "batch-combination",
+          "bits": 209.96703908481464
+        },
+        {
+          "model": "random-words",
+          "m": null,
+          "binding_term": "batch-combination",
+          "bits": 220.80555092052097
+        }
+      ]
+    },
+    {
+      "queries": 144,
+      "relation": "rfc8032",
+      "layout": "reflected-packed",
+      "shape": {
+        "main_width": 1427,
+        "preprocessed_width": 522,
+        "log_trace_length": 10,
+        "constraints": 4501,
+        "quotient_chunks": 8,
+        "max_combo": 2,
+        "max_degree": 4,
+        "columns_batched": 3536
+      },
+      "regimes": [
+        {
+          "model": "unique-decoding",
+          "m": null,
+          "binding_term": "low-degree-test",
+          "bits": 131.38148411446127
+        },
+        {
+          "model": "list-decoding",
+          "m": 3,
+          "binding_term": "batch-combination",
+          "bits": 210.37399366459692
+        },
+        {
+          "model": "random-words",
+          "m": null,
+          "binding_term": "batch-combination",
+          "bits": 221.21250550030322
+        }
+      ]
+    },
+    {
+      "queries": 144,
+      "relation": "committed-root",
+      "layout": "complete-edwards",
+      "shape": {
+        "main_width": 2860,
+        "preprocessed_width": 784,
+        "log_trace_length": 10,
+        "constraints": 9515,
+        "quotient_chunks": 8,
+        "max_combo": 2,
+        "max_degree": 4,
+        "columns_batched": 6664
+      },
+      "regimes": [
+        {
+          "model": "unique-decoding",
+          "m": null,
+          "binding_term": "low-degree-test",
+          "bits": 131.38148411446127
+        },
+        {
+          "model": "list-decoding",
+          "m": 3,
+          "binding_term": "batch-combination",
+          "bits": 209.45953198602552
+        },
+        {
+          "model": "random-words",
+          "m": null,
+          "binding_term": "batch-combination",
+          "bits": 220.29804382173185
+        }
+      ]
+    },
+    {
+      "queries": 144,
+      "relation": "committed-root",
+      "layout": "torsion-coset",
+      "shape": {
+        "main_width": 2219,
+        "preprocessed_width": 528,
+        "log_trace_length": 10,
+        "constraints": 9099,
+        "quotient_chunks": 8,
+        "max_combo": 2,
+        "max_degree": 4,
+        "columns_batched": 5126
+      },
+      "regimes": [
+        {
+          "model": "unique-decoding",
+          "m": null,
+          "binding_term": "low-degree-test",
+          "bits": 131.38148411446127
+        },
+        {
+          "model": "list-decoding",
+          "m": 3,
+          "binding_term": "batch-combination",
+          "bits": 209.8381518750135
+        },
+        {
+          "model": "random-words",
+          "m": null,
+          "binding_term": "batch-combination",
+          "bits": 220.67666371071982
+        }
+      ]
+    },
+    {
+      "queries": 144,
+      "relation": "committed-root",
+      "layout": "reflected",
+      "shape": {
+        "main_width": 2219,
+        "preprocessed_width": 528,
+        "log_trace_length": 10,
+        "constraints": 9099,
+        "quotient_chunks": 8,
+        "max_combo": 2,
+        "max_degree": 4,
+        "columns_batched": 5126
+      },
+      "regimes": [
+        {
+          "model": "unique-decoding",
+          "m": null,
+          "binding_term": "low-degree-test",
+          "bits": 131.38148411446127
+        },
+        {
+          "model": "list-decoding",
+          "m": 3,
+          "binding_term": "batch-combination",
+          "bits": 209.8381518750135
+        },
+        {
+          "model": "random-words",
+          "m": null,
+          "binding_term": "batch-combination",
+          "bits": 220.67666371071982
+        }
+      ]
+    },
+    {
+      "queries": 144,
+      "relation": "committed-root",
+      "layout": "complete-edwards-packed",
+      "shape": {
+        "main_width": 1875,
+        "preprocessed_width": 784,
+        "log_trace_length": 10,
+        "constraints": 6314,
+        "quotient_chunks": 8,
+        "max_combo": 2,
+        "max_degree": 4,
+        "columns_batched": 4694
+      },
+      "regimes": [
+        {
+          "model": "unique-decoding",
+          "m": null,
+          "binding_term": "low-degree-test",
+          "bits": 131.38148411446127
+        },
+        {
+          "model": "list-decoding",
+          "m": 3,
+          "binding_term": "batch-combination",
+          "bits": 209.9651934192654
+        },
+        {
+          "model": "random-words",
+          "m": null,
+          "binding_term": "batch-combination",
+          "bits": 220.80370525497173
+        }
+      ]
+    },
+    {
+      "queries": 144,
+      "relation": "committed-root",
+      "layout": "reflected-packed",
+      "shape": {
+        "main_width": 1427,
+        "preprocessed_width": 528,
+        "log_trace_length": 10,
+        "constraints": 5829,
+        "quotient_chunks": 8,
+        "max_combo": 2,
+        "max_degree": 4,
+        "columns_batched": 3542
+      },
+      "regimes": [
+        {
+          "model": "unique-decoding",
+          "m": null,
+          "binding_term": "low-degree-test",
+          "bits": 131.38148411446127
+        },
+        {
+          "model": "list-decoding",
+          "m": 3,
+          "binding_term": "batch-combination",
+          "bits": 210.37154703590275
+        },
+        {
+          "model": "random-words",
+          "m": null,
+          "binding_term": "batch-combination",
+          "bits": 221.21005887160908
+        }
+      ]
+    }
+  ]
+}

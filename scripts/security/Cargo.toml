@@ -1,0 +1,15 @@
+[package]
+name = "ed25519-fri-estimates"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[[bin]]
+name = "ed25519-fri-estimates"
+path = "main.rs"
+
+[dependencies]
+p3-security = "=0.8.0"
+
+[workspace]

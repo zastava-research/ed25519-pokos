@@ -1,0 +1,9 @@
+# Security scope
+
+Sections 2–4 of the [paper](paper/ed25519.pdf) specify what the circuits check. In the RFC 8032 relation, a private signing seed produces the public key through hashing, pruning, fixed-base multiplication and canonical encoding. In the committed-root relation the seed is derived using a domain label, and the proof also binds a public commitment to the original root. A verifier accepting external public-key bytes must check canonical encoding. The reflected-window proof and Lean files establish specific arithmetic and integer properties under their stated hypotheses. [Formalization and evidence](CLAIMS.md)
+
+## Classical estimates and quantum security
+
+Section 6 evaluates the classical Plonky3 0.8.0 models for each measured Q144 circuit. The RFC 8032 and committed-root experiments use the same code rate, query count, commitment parameters and 1,024-row hiding trace. The finite unique-decoding estimate for each layout is 131.38 bits, limited by the low-degree test. Circuit widths and the number of batched functions vary, so the finite list-decoding and conjectured random-words estimates must be evaluated separately. For the historical Q32 packed committed-root circuit the respective unique-decoding, finite list-decoding and random-words estimates are 42.55, 63.95 and 98.24 bits. The random-words model assumes correlated agreement. The driver reports the limiting term for each circuit and model. [Estimator inputs and output](scripts/security/README.md) · [Full-precision reference results](scripts/security/estimates.json)
+
+The Binius64 query exponent and the WHIR terminal IOP estimate each concern one part of their protocol. Concrete quantum knowledge soundness additionally needs an extraction argument for the actual commitments, openings, encoding and Fiat–Shamir transcript. Proving witness privacy requires simulating the verifier’s complete view.

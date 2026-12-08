@@ -1,0 +1,358 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=24mm,top=20mm,bottom=20mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,hyperref}
+\hypersetup{colorlinks=true,urlcolor=blue,linkcolor=black,citecolor=black,pdftitle={Efficient Seed-Knowledge Circuits for Ed25519: Exception-Free Affine Windows},pdfauthor={Yugo Fujii}}
+\linespread{1.04}
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{2pt}
+\setlength{\emergencystretch}{1em}
+\newcommand{\FF}{\mathbb F}
+\newcommand{\OO}{\mathcal O}
+\newcommand{\SHA}{\operatorname{SHA512}}
+\newcommand{\enc}{\operatorname{enc}}
+\newcommand{\artifact}[1]{\texttt{\detokenize{#1}}}
+% Pinned tag for the coordinated manuscript and evidence release.
+\providecommand{\ArtifactRoot}{https://github.com/zastava-research/ed25519-pokos/blob/v0.1.0/}
+\makeatletter
+\newcommand{\evidencefile}[2]{\hyper@linkurl{#2}{\ArtifactRoot\detokenize{#1}}}
+\makeatother
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\title{Efficient Seed-Knowledge Circuits for Ed25519\\[3pt]{\large Exception-Free Affine Windows}}
+
+\author{Yugo Fujii\\\small Zastava Research\\\small\href{mailto:yuu5fujii@gmail.com}{yuu5fujii@gmail.com}}
+\date{8 December 2026}
+\begin{document}
+\maketitle
+\begin{center}\textbf{Predominantly AI-generated work}\end{center}
+
+\begin{abstract}
+
+A proof of knowledge of an Ed25519 signing seed must link a hash-derived scalar to its public point. This fixed-base multiplication can be expensive in a circuit over a different field. Our reflected-window theorem exploits RFC 8032 clamping: with the prescribed starting point and contiguous signed odd windows processed least significant first, every affine addition has a nonzero denominator. Each addition requires two non-native multiplications and one square, and the accumulator stays in the prime-order subgroup without an auxiliary torsion offset. We formalize the scalar lemmas in Lean.
+
+For standard RFC 8032 key derivation, we compared complete affine Edwards addition and the three-product affine chord with the same trace packing. In 15 paired trials with 144-query Plonky3 FRI on one Apple M1 worker, the chord circuit gave a median proof-size reduction of 18.74\%. A separate comparison between chord circuits of equal unpacked width gave a paired median reduction of 0.31\% on removing the torsion offset. The packed reflected-window circuit had a median proof size of 1.92~MB, proving time of 530.2~ms (excluding setup and witness generation), and native verification time of 17.6~ms for a decoded proof with a prepared key. Both packed circuits had a classical unique-decoding estimate of 131.38 bits. We also evaluate a relation that binds a public key and a public commitment to the same secret root on Binius64, Plonky3 FRI and WHIR. End-to-end post-quantum knowledge soundness and zero knowledge remain open for the measured protocols.
+
+\end{abstract}
+
+\section{Introduction and related work}
+
+An Ed25519 public key identifies a point $P=[a]B$. If an adversary can compute discrete logarithms, anyone who sees $P$ can recover a scalar that produces it. A signature under that scalar then ceases to distinguish the holder of the original signing seed. RFC 8032 derives $a$ by hashing a 32-byte seed and pruning the result~\cite{rfc8032}. Solving a discrete logarithm does not invert this derivation. A holder who retained the seed could therefore prove knowledge of a compatible preimage. The circuit takes the seed as its witness and derives the scalar internally. Turning that evidence into authority to replace a key would require a separate authorization rule.
+
+A major source of circuit cost is proving the multiplication $[a]B$ when the proof system uses a different field from the curve. A short affine addition formula is available, but a zero denominator would invalidate a step. We ask whether the restricted set of RFC scalars, together with a choice of tables and accumulation order, can guarantee that every step is regular.
+
+Baldimtsi et al.\ have already built end-to-end proofs for EdDSA seeds~\cite{pqchain}, and Jaguste implements the RFC relation in Binius64~\cite{jaguste}. Botta et al.\ use a reusable key-derivation proof and a separate proof for each signed message in hierarchical deterministic wallets~\cite{zkposp}.
+
+\paragraph{Prior arithmetic.} Signed recoding and fixed comb tables are established~\cite{joye,comb}. Sapling uses disjoint coefficient ranges, Halo~2 adjusts fixed-base tables, and gnark uses an off-subgroup offset in a variable-base construction~\cite{zcash,halo2,gnark}. Russon's odd-signed transposed comb also rules out exceptional additions under its own hypotheses~\cite{russon}. Here the new argument exploits the specific clamped range and contiguous bits of an RFC 8032 scalar. The chord formula itself is classical.
+
+\paragraph{Contributions.} First, we prove that reflecting one signed digit rules out both exceptional cases at each window in our schedule: adding a point to itself or to its inverse. This removes the auxiliary torsion point used by our coset construction. Second, we implement the regular chord with folded integer products in Binius64~\cite{biniusimpl} and byte-limb carry constraints in Plonky3, and specify how each circuit binds its endpoint to the encoded key. Third, matched experiments separate the effect of the chord, the torsion offset and trace packing. We evaluate the same committed-root statement on three transparent backends with explicit security profiles and timing boundaries.
+
+\section{Mathematical construction}\label{sec:math}
+\subsection{An addition-only loop for a clamped scalar}
+Let $p=2^{255}-19$, let $G=\langle B\rangle$ have prime order $\ell=2^{252}+27742317777372353535851937790883648493$, and let $T=(0,-1)$ have order two on Edwards25519. Write $a=2^{254}+8k$, $0\leq k<2^{251}$. Partition scalar bits $3,\ldots,253$ into windows. A window starting at $s_i$ has width $w_i$ and unsigned digit $d_i$. Its signed digit is
+\begin{equation}
+ e_i=2d_i+1-2^{w_i},\qquad d_i2^{s_i}=(e_i+2^{w_i}-1)2^{s_i-1}.
+\end{equation}
+Put $R_i=2^{w_i}$. As $d_i$ runs from $0$ to $R_i-1$, $e_i$ runs through the odd integers from $1-R_i$ to $R_i-1$. Reflecting $d_i$ to $R_i-1-d_i$ changes the sign of $e_i$ and preserves its magnitude. Thus the fixed table needs only the $R_i/2$ positive points $[(2j+1)2^{s_i-1}]B$. The same constrained bits choose the index and the sign. To recover the unsigned coefficient we must add $(R_i-1)2^{s_i-1}$ at each window. Adjacent boundaries satisfy $s_{i+1}=s_i+w_i$, so the sum of the corrections telescopes:
+\[
+ \sum_i (R_i-1)2^{s_i-1}=\sum_i(2^{s_i+w_i-1}-2^{s_i-1})
+ =2^{254-1}-2^{3-1}=2^{253}-4 .
+\]
+This holds for unequal widths, including a short last window. Set $C=2^{254}+2^{253}-4$. Starting at $[C]B$ and adding $[e_i2^{s_i-1}]B$ gives $[a]B$. It remains to justify the use of an ordinary chord at \emph{each} step.
+
+\begin{theorem}[Reflected window]\label{thm:reflected}
+Start at $[C]B$. Partition bits 3 through 253 of an RFC-pruned scalar into positive-width contiguous windows and process them least significant first. Use the fixed odd-multiple tables above, deriving the index and sign from the same constrained digit bits. In the scaled Montgomery model below, both operands of every chord and their sum are finite, and the two abscissae differ. This includes a single window covering all free bits.
+\end{theorem}
+\emph{Proof.} Let $i$ be the first bit of the current window, $t=2^{i-3}$, $R=2^w$, and $0\le u<t$ the unsigned lower prefix. At $t=1,u=0$ the coefficient is $C$. Write the current coefficient and the signed increment for digit $j$ as
+\[
+ n=N(t,u)=2^{254}+2^{253}-4t+8u,\qquad m=4t(2j+1-R).
+\]
+Set $T'=tR$. Expanding both signs gives
+\[
+ n+m=N(T',u+tj),\qquad n-m=N(T',u+t(R-1-j)).
+\]
+The first identity advances the actual accumulator and proves its invariant by induction. The second advances the \emph{reflected} digit in the same window. In either case the new prefix $v$ lies between $0$ and $(t-1)+t(R-1)=T'-1$. Its coefficient therefore satisfies
+\[
+ 2^{254}+2^{253}-4T'\ \le N(T',v)\le\
+ 2^{254}+2^{253}+4T'-8 .
+\]
+Since $2\le T'\le2^{251}$, we have $4T'\le2^{253}$. Both $n+m$ and $n-m$ are in $[2^{254},2^{255}-8]$ and both are multiples of eight, as $T'$ is even. A multiple of the odd order $\ell$ in this interval would also be a multiple of $\operatorname{lcm}(8,\ell)=8\ell>2^{255}$. Hence neither coefficient vanishes modulo $\ell$.
+
+In group terms the actual sum is finite, and $[n]B$ is neither $[m]B$ nor its inverse. The initial point is finite since $5\ell<C<6\ell$; every later accumulator is a previous sum. The table point is finite because $0<|2j+1-R|\le 2^{251}-1<\ell$ and its power-of-two weight is invertible modulo $\ell$. On the Weierstrass model two finite points with equal abscissa are equal or inverse. This rules out a zero slope denominator. At the final boundary $T'=2^{251}$ the actual prefix gives $N(T',k)=2^{254}+8k=a$.\hfill$\square$
+
+\paragraph{An unsigned control.} Start instead at $[2^{254}]B$ and add $[j2^i]B$ for each nonzero unsigned digit. A zero digit leaves the accumulator unchanged.
+\begin{lemma}[Unsigned nonzero windows]\label{lem:unsigned}
+Start at $[2^{254}]B$ and process the unsigned windows least significant first. With the layout and digit bounds of Theorem~\ref{thm:reflected}, every nonzero digit gives finite operands of distinct abscissae and a finite sum.
+\end{lemma}
+\emph{Proof.} In the notation above the coefficients are $n=2^{254}+8u$ and $m=8tj$. For $j>0$, $0<m<2^{254}\le n$ and $u+tj<tR\le2^{251}$. Thus $n-m$ and $n+m$ are positive multiples of eight below $2^{255}<8\ell$. The same divisibility and bounds give finite inputs and output. For $j=0$ the specified operation is the identity on the accumulator.\hfill$\square$
+
+The control needs a way to hold the state on zero. A circuit can select a fixed nonzero dummy on this branch, compute a valid candidate and select the old accumulator. The dummy must also be regular for every prefix reaching that branch. Choosing the first nonzero digit of that same window satisfies the lemma. A signed window always executes a chord. For width $w$ the number of distinct nonzero magnitudes in its table is $2^{w-1}$, compared with $2^w-1$ distinct nonzero entries for unsigned digits. The physical table width depends on how the backend implements selection.
+
+\paragraph{Worked example.} Scale the top bit down to 7, keep three low zeros, and use two windows of width two. In a cyclic subgroup of order $37$, consider $192=128+0\cdot8+2\cdot32$. The signed start is $C=128+64-4=188$. At each row the last two columns give the actual sum and the virtual difference used to check regularity.
+\begin{center}
+\begin{tabular}{lrrrr}\toprule
+Window & $n$ & $m$ & $n+m$ & $n-m$\\\midrule
+Bits 3--4, digit 0 &188&$-12$&176&200\\
+Bits 5--6, digit 2 &176&16&192&160\\\bottomrule
+\end{tabular}
+\end{center}
+All four tested values are positive multiples of eight below $8\cdot37$. In the unsigned computation the first row holds the start at 128 and the second adds 64. Both output the point with coefficient 192.
+
+\paragraph{Independent construction.} For the translated loop put $S_0=T+[C]B$, $Q_i=[e_i2^{s_i-1}]B$ and $S_{i+1}=S_i+Q_i$. The endpoint is $T+[a]B$. Its proof of regularity is geometric and can apply with different scalar intervals.
+
+\paragraph{Lemma (known coset invariant, specialized).} Each $S_i$ lies in $T+G$. Each $Q_i$ is a nonidentity member of $G$. On a Weierstrass model, their abscissae are distinct.
+\emph{Proof.} Addition of an element of $G$ preserves its cosets. Since $\ell$ is odd, $T\notin G$. The table magnitudes are nonzero modulo $\ell$, and powers of two are invertible modulo $\ell$. The coset excludes infinity. Finite points of equal abscissa on the model below agree up to sign, and both signs of $Q_i$ lie in $G$. Each table has exactly $2^{w_i-1}$ entries. The index reads $w_i-1$ bits and the remaining bit selects the sign. Thus every assignment to the digit wires selects a subgroup point covered by the argument, including in a short last window.\hfill$\square$
+
+\paragraph{From Edwards coordinates to a chord.}
+Write $a_E=-1$ and $d=-121665/121666$ in $\FF_p$. The transformation of Bernstein et al., Theorem~3.2(i), takes $a_E x^2+y^2=1+d x^2y^2$ to the Montgomery equation $\beta v^2=u^3+A u^2+u$, with
+\[
+ u=\frac{1+y}{1-y},\qquad v=\frac{u}{x},\qquad
+ A=\frac{2(a_E+d)}{a_E-d}=486662,\qquad
+ \beta=\frac4{a_E-d}=-486664 .
+\]
+Where these fractions are defined, the inverse is $x=u/v,\ y=(u-1)/(u+1)$~\cite{twisted,rational}. A birational map between the smooth projective models extends to an isomorphism. The pole of $u$ at the Edwards identity $(0,1)$ sends it to infinity, so this isomorphism respects the group law with the stated origins. The other affine point with $x=0$ is $T=(0,-1)$; the curve equation gives $v=x(a_E-dy^2)/(1-y)^2$ near $T$, hence $T$ maps to $(0,0)$. These are the exceptional Edwards inputs handled in precomputation. RFC~7748 uses the same $u$ and rescales $v$ by $\sqrt{-486664}$ to give a Montgomery model with coefficient one on $v^2$~\cite{rfc7748}. RFC~9380 Appendix~D.1 gives rational maps for hash-to-curve suites; here the images at exceptional points are those of the group isomorphism.
+
+We additionally scale $X=\beta u,\ Y=\beta^2v$. Multiplying the Montgomery equation by $\beta^3$ gives $Y^2=X^3+A\beta X^2+\beta^2X$. Negation now changes only $Y$. For an accumulator $(X,Y)$ and a table entry $(U,V)$ with $U\ne X$, let the chord have slope $\lambda$. Substituting its line into the cubic gives a monic cubic whose three roots sum to $\lambda^2-A\beta$. The third root gives $X'$; reflecting the line ordinate there gives $Y'$. Thus the circuit uses three field products,
+\begin{align}
+ \lambda(U-X)&=V-Y,& X'&=\lambda^2-A\beta-X-U,& Y'&=\lambda(X-X')-Y. \label{eq:chord}
+\end{align}
+The three identities determine the next point modulo $p$. For the direct construction the final map is
+\begin{equation}
+ y_P=(X-\beta)/(X+\beta),\qquad x_P=\beta X/Y. \label{eq:end}
+\end{equation}
+Here $[a]B$ is a finite nonidentity member of the odd-order subgroup. On Edwards25519 its coordinates satisfy $x\ne0$ and $y\ne\pm1$, since the two points with $x=0$ are the identity and the order-two point. Consequently $X,Y\ne0$ and $X+\beta=2\beta/(1-y)\ne0$. For the translated construction, adding $T$ negates both Edwards coordinates. Negate the two right sides of (\ref{eq:end}) at its endpoint. The implementation retains the canonicality and parity checks. A second endpoint check is essential because the encoded sign is the parity of the canonical $x$ and $p$ is odd.
+
+\paragraph{Scope of the input condition.}
+
+For an even-stride progression $b+2gx$, $0\le x<W=2^k$, the same argument gives the two post-operation values $b+2g((W-T)/2+v)$, with $T$ the new prefix radix and $0\le v<T$. Thus either sign gives a member of the progression after a nonempty prefix. The initial coefficient $b+g(W-1)$ lies outside the progression for $g>0$ and even $W$. Its nonvanishing modulo the group order and that of the table entries must be checked separately. Ed448 illustrates the boundary: its pruned set contains four times its odd subgroup order. Even an admissible nonidentity output can have a reflected last window that equals this multiple.
+
+\section{Circuit construction}\label{sec:circuit}
+
+\subsection{Three folded integer equalities in Binius64}
+Put $b=2^{255}$ and $M=2^{256}$. For an unsigned eight-word product $z$, define $F(z)=(z\bmod M)+38\lfloor z/M\rfloor$. The discarded term is $2p\lfloor z/M\rfloor$. All division and curve reasoning uses the field modulo $p$.
+The fixed start has $X<b$, and the circuit constrains bit 255 of each new $X'$ to zero. Hence $0\leq X,X'<b$. For each table abscissa choose the deterministic lift $Q_h=U+p$ if this is at least $b$, and $Q_h=U+2p$ otherwise. Thus $b\leq Q_h<M$. Let $N$ represent $-V\bmod p$ canonically. The ordinate and slope may use any four-word representative. Put $K_0=5p+486662\cdot486664$. To see which integers to check, move each chord equation to one side and substitute $Q_h\equiv U$, $N\equiv -V$, and $K_0\equiv-A\beta\pmod p$. The three expressions divisible by $p$ are
+\[
+\begin{split}
+ &\lambda(Q_h-X)+Y+N,\\
+ &\lambda^2+K_0-X-X'-Q_h,\\
+ &\lambda(X'+p-X)+Y+Y'.
+\end{split}
+\]
+The $p$ in the last multiplicand permits unsigned subtraction on canonical coordinates. For $z=z_0+Mz_1$, $M=2p+38$ gives $z-F(z)=2pz_1$. Replacing each product by $F(z)$ thus changes its integer quotient by exactly $2z_1$ and preserves its residue. The quotient witness belongs to this \emph{folded} expression. Hint $\lambda,X',Y'$ and unsigned quotients $q_1,q_2,q_3$, then enforce over the integers
+\begin{align}
+ F(\lambda(Q_h-X))+Y+N &=q_1p,\nonumber\\
+ F(\lambda^2)+K_0 &=X+X'+Q_h+q_2p,\label{eq:fold}\\
+ F(\lambda(X'+p-X))+Y+Y' &=q_3p.\nonumber
+\end{align}
+We check both subtractions for borrowing. The high lift makes the first difference positive for every represented accumulator. Some noncanonical aliases may be excluded by the second difference. Honest canonical coordinates always admit it. Five-limb additions explicitly propagate all carries, including a check on any outgoing carry. To enforce $L=R+qp$, compare $L+19q$ with $R+q2^{255}$. The measured reference gadget explicitly constrains $19q<2^{64}$. Magnitude comparison forces small quotients for honest and arbitrary satisfying assignments, so this extra check is conservative. It places the two shifted parts of $q2^{255}$ in distinct limbs. Every chord's non-quotient sum is below $2^{262}$ and the quotient term is below $2^{315}$. At the endpoint a folded product is below $39M$, and the largest unmodified addend is at most $486664\cdot 2p$. Their sum is below $2^{276}$. These bounds fit five 64-bit limbs.
+
+\paragraph{Proposition (circuit relation).} With the pinned tables and start point, satisfying assignments of the folded circuit imply $P=\enc([a]B)$ for the scalar derived from the witnessed seed. Every 32-byte signing seed has a satisfying assignment.
+\emph{Proof.} Reducing (\ref{eq:fold}) modulo $p$ recovers (\ref{eq:chord}). By either the reflected-window theorem or the coset lemma, $Q_h-X$ is invertible in $\FF_p$, so the first congruence uniquely specifies $\lambda$ there. The second and third specify $X'$ and $Y'$. Induct through the fixed tables. The direct endpoint constrains $y_P(X+\beta)=X-\beta$ and $x_PY=\beta X$. The translated endpoint negates both right sides. The ranges $0\leq y_P,x_P<p$ and the public sign bit fix the compressed encoding. Conversely choose canonical intermediates, the nonnegative differences and the indicated integer quotients. The fixed bias covers the largest possible subtraction in the second row. Direct bounds on canonical products give $q_1\leq41,q_2\leq25,q_3\leq41$. SHA-512 and pruning are wired to the window bits.\hfill$\square$
+
+\paragraph{Enforcement in the measured circuit.} Each 64-bit multiplication constrains both halves of the product. The checked multiword subtraction propagates the final borrow, and the five-word equality compares every limb. Thus a hint for $q_i$, a slope or an output coordinate can be arbitrary on input to the prover. A satisfying assignment must still obey the integer equalities. Intermediate ordinates may have several integer encodings of the same field value, whereas the two final coordinates must be canonical before parity is read. In particular, changing $x$ by the odd modulus would otherwise flip its low bit. For a canonical squared slope the high half is at most $(p-1)/2$, hence $F(\lambda^2)\le21p+18$. Using $Q_h\ge p+19$ gives the bound 25 above.
+
+The source review independently regenerated the 88 SHA-512 constants and checked all 9,709 positive Rust table entries across widths one through eight against independent scalar multiplication. Both resulting endpoints matched the five RFC fixtures at all eight widths. These checks cover parameters and public constants. The induction above supplies the reasoning for arbitrary satisfying assignments under the gate semantics. The timed comparison with the external extended-Edwards implementation uses a distinct modular-reduction gadget.
+
+This proposition is conditional on the arithmetic and hash gadgets enforcing their specified integer operations. It concerns a circuit assignment. Knowledge extraction, simulation and Fiat--Shamir security of an argument for that circuit are separate proof obligations. Quotient-witness modular checks are established in nonnative arithmetic~\cite{bignat}. Each regularity proof licenses the internal slope check without an inverse witness. Our second implementation recomputes RFC outputs and the window invariants independently. It covers the five published keys, scalar endpoints and defensive rejection cases, including modified coordinate, quotient, compressed-key and parity witnesses.
+
+In Lean 4.17, \evidencefile{formal/Ed25519.lean}{\texttt{Ed25519.lean}} checks the subgroup disjointness and loop invariant, mixed-radix identity, injectivity of the clamped scalar modulo $\ell$, exact folded product, integer bounds on the quotient and canonical endpoint uniqueness. The companion \evidencefile{formal/ClampedWindows.lean}{\texttt{ClampedWindows.lean}} checks the reflected prefix, all window bounds, exclusion of $\pm m$, and the endpoint denominators under the coordinate-map hypotheses. The formal development assumes the group laws and coordinate-map properties. We prove the circuit proposition above on paper under the stated gate semantics and check the implementation against reference vectors. The Lean model covers neither the complete circuits nor the proof-system extractor.
+
+\subsection{How the Plonky3 trace encodes the chord}\label{sec:air}
+We build the Plonky3 trace over its 31-bit prime field KoalaBear~\cite{p3tool}. In the compact algebraic intermediate representation (AIR), each Ed25519 field coordinate occupies 32 little-endian bytes. The circuit checks the three chord equations~(\ref{eq:chord}) by byte convolution. Product terms above byte 31 fold back with weight 38 because $2^{256}\equiv38\pmod p$. The top byte has radix 128 in the carry equations, and its outgoing carry returns to byte zero with weight 19. Biasing signed carries and range-checking their digits lets the AIR enforce integer residuals over KoalaBear. The quotient bounds and circuit proposition above apply to the Binius64 gadget.
+
+On a chord row let $d_j$ be the byte residual before carries and $c_j$ its signed carry. The 32 residuals in one carry chain satisfy
+\[
+\begin{aligned}
+ d_0+19c_{31}-256c_0 &= 0,\\
+ d_j+c_{j-1}-256c_j &= 0 &&(1\le j\le 30),\\
+ d_{31}+c_{30}-128c_{31} &= 0 .
+\end{aligned}
+\]
+Each carry uses at most ten base-four digits and a bias below $2^{20}$, so $|c_j|<2^{20}$. Each wrapped convolution has 32 byte products with weights at most 38. Even counting two convolutions, four byte terms and both carries, the absolute residual is bounded by $2\cdot32\cdot38\cdot255^2+4\cdot255+(19+256)2^{20}=446{,}500{,}220<2^{29}$. This is below half the KoalaBear modulus, so equality to zero in the base field implies integer equality on each chord limb. Multiplying the limb equations by $256^j$ and summing cancels internal carries and gives $\sum_{j=0}^{31} d_j256^j=(2^{255}-19)c_{31}$.
+
+The \evidencefile{scripts/carry_bounds.py}{standalone interval check} uses the digit widths and biases transcribed from the measured compact AIR. An independent code review matched all 96 entries against the private circuit source. It checks all 96 carry positions in the three chord equations and reuses the first two carry chains for the two endpoint equations. With the full representable carry ranges, byte-valued public inputs and the fixed tables, its largest absolute residual bound over these 160 limb equations is $270{,}915{,}908$, below half the KoalaBear modulus $2{,}130{,}706{,}433$. Incoming coordinates come from the fixed start or the preceding range-checked output. The bound covers every satisfying digit assignment, including noncanonical advice.
+
+\paragraph{Existence of honest carries.} Take canonical representatives for an honest chord or endpoint computation. Its residual $D=\sum_{j=0}^{31} d_j 256^j$ is a multiple $hp$. Thus $D+19h=2^{255}h$. For $j<31$, $19h+\sum_{i=0}^j d_i256^i$ is divisible by $256^{j+1}$, since both later terms and $2^{255}h$ are divisible by this power. Starting with $19h$, add each byte residual and divide by 256 at each of the first 31 positions. The last division by 128 returns $h$, exactly the required cyclic carry. The interval check propagates canonical operand ranges, including the signed table ordinate, through these divisions. All 96 chord carries and 64 endpoint uses fit their assigned slots. Together with the integer lift above, this gives completeness and soundness for these five carry equations under the stated input and table conditions.
+
+Our committed-root trace has 512 rows. Rows 0--242 hash the root commitment, derive the signing seed, then hash that seed for RFC 8032. The following 63 rows perform one fixed-base addition each, and row 306 checks the encoded endpoint. Fixed row selectors let the SHA schedule and curve advice occupy the same physical columns at different times. The packed layout uses digits $d$ with $d(d-1)(d-2)(d-3)=0$ for the carries, slope and output-coordinate bytes and for SHA schedule words that only need to be shifted. The two schedule words used in bitwise small-sigma functions retain explicit bits. The scalar queue loads each word from Boolean digest bits. The queue head obeys $h=d$ at the last digit of a word and $h=d+16h_{\rm next}$ at each earlier digit, with $0\le d<16$. Reading backwards over at most seven digits gives an integer below $16^7=2^{28}$, smaller than the KoalaBear modulus. Thus the digits agree with the base-16 expansion of the loaded word. With the chord and public outputs fixed, these changes reduce main trace width from 2,219 to 1,427 and symbolic constraints from 9,099 to 5,829. A narrower row reduces what the prover must open at each FRI query. Tables~\ref{tab:q144} and~\ref{tab:q32} report the resulting proof sizes at 144 and 32 queries.
+
+\paragraph{Endpoint encoding.} Let $x_a$ be the private Edwards abscissa at the endpoint. The AIR checks $x_a+19=z$ byte by byte with Boolean carries, no final overflow, and $0\leq z<2^{255}$. The range-checked digits of $x_a$ make it nonnegative, so $x_a<p$. For the least base-four digit $u$ of $x_a$ and the public sign bit $s$, the constraint $(u-s)(u-s-2)=0$ enforces $s=x_a\bmod 2$. Canonicality matters here because adding the odd modulus would flip the sign bit. The AIR binds the other 255 public bits to the Edwards ordinate modulo $p$. A caller must separately require the encoded ordinate $y<p$. The Plonky3 driver checked the expected key bytes for the five fixtures; the standalone WHIR parser enforces this range. Given the fixed start, selectors and tables, and correct SHA-512 and pruning constraints, the reflected-window theorem makes every chord denominator invertible. Induction on the lifted chord equations therefore fixes each point, and the endpoint checks with $y<p$ fix $\enc([a]B)$.
+
+\paragraph{Complete Edwards control.} For comparison we implement complete affine addition on Edwards25519. For the selected signed table point $(u,v)$ we store $K=duv$ in the fixed table, where $d$ is the Edwards curve parameter. For accumulator $(x,y)$ the circuit constrains
+\[
+ A=xy,\qquad E=AK,\qquad x'(1+E)=xv+yu,\qquad y'(1-E)=yv+xu.
+\]
+The four identities use eight non-native products per addition. The regular chord uses two multiplications and one square. Over the same 63 signed windows this gives 504 and 189 products, respectively, counting a square as one product. These counts cover the curve updates in these two implementations. The packed Edwards control has up to three wrapped byte convolutions and one output byte per limb. Its carry encodings also give $|c_j|<2^{20}$, so each absolute limb residual is at most $3\cdot32\cdot38\cdot255^2+255+275\cdot2^{20}<2^{29}$. The measurements in Section~\ref{sec:measure} also include hashing, table selection, range checks and endpoint encoding.
+
+\section{Seed-knowledge relations}\label{sec:relations}
+
+Write $E(S)$ for the canonical RFC 8032 public key derived from a 32-byte signing seed $S$. We consider two relations. The value to the left of the semicolon is public and the value to its right is the witness.
+
+\[
+\begin{aligned}
+\mathcal R_{\rm RFC} &= \{(P;S) : P=E(S)\},\\
+\mathcal R_{\rm root} &= \{((P,\mathrm{com});\mathrm{root}) : P=E(D(\mathrm{root})),\quad \mathrm{com}=H_c(\mathrm{root})\}.
+\end{aligned}
+\]
+
+The first relation applies to an existing public key when the holder retains its signing seed or can reproduce it from a wallet backup. In the second, a private 32-byte root $\mathrm{root}$ supplies both the signing seed $D(\mathrm{root})$ and a 64-byte public commitment $H_c(\mathrm{root})$. Let $H$ be SHA-512 and let $L_d,L_c$ be the ASCII strings \texttt{ed25519-pokos/derive-sk/v1} and \texttt{ed25519-pokos/commit/v1}, each right-padded with zeroes to 32 bytes. Then $D(\mathrm{root})=H(L_d\parallel \mathrm{root})[0{:}32]$ takes the first 32 digest bytes, and $H_c(\mathrm{root})=H(L_c\parallel \mathrm{root})$ uses the full digest. The public key $E(D(\mathrm{root}))$ and the ordinary key $E(\mathrm{root})$ correspond to different derivations. A policy relying on a historical commitment also needs an authenticated record associating that commitment with the account.
+
+Anza proposed the committed-root relation in its public experimental specification~\cite{anza}. Its interim crate at revision \texttt{6b4630be} proves the hash derivations and authenticates the envelope with an external Ed25519 signature. Public-key derivation lies outside its circuit. We independently implemented the in-circuit public-key derivation specified for the full relation. We used Anza's interim code to generate reference outputs for five roots. All three of our backends reproduced the commitment and key bytes for every input. The benchmarks below measure our circuits. The specification separately describes an end-to-end prototype for which the cited revision supplies no implementation.
+
+\section{Experimental evaluation}\label{sec:measure}
+
+\subsection{Complete Edwards addition and reflected windows at matched security parameters}
+
+We first compare complete Edwards addition with the three-product affine chord for standard RFC 8032 key derivation (one SHA-512 block, 145 active rows, 32 public key bytes). We repeat the experiment on the committed-root relation (three blocks, 307 active rows, 96 public bytes). We pad both traces to 512 rows. Even at one opening point, the stock hiding PCS requires at least $2(144+8)=304$ mask values, which exceeds the 256 rows that would otherwise fit the RFC circuit. The complete Edwards control enforces the two affine output coordinates by cross multiplication. All circuits process the same 63 signed windows (62 of width four and one of width three). The torsion-coset and reflected-window circuits use the same chord. The latter starts in the prime-order subgroup. We compare the two arithmetic choices both before and after packing their traces. Both packed circuits use the same SHA-512 schedule encoding, scalar queue and radix-four representation of advice and carries. Complete Edwards addition retains four carry channels and three selected table values $(u,v,K)$ per point. The chord uses three channels and two table coordinates. The 448 additional main columns in the packed Edwards control comprise 32 for the selected $K$, 128 for the fourth radix-four advice vector and 288 additional carry digits (1,178 versus 890). Its fixed table uses another 256 columns for the eight 32-byte $K$ entries.
+
+Q144 denotes stock Plonky3 FRI with 144 queries, rate $1/16$, a degree-eight KoalaBear extension, tagged SHA-512, binary folds, final polynomial length one, nine salt elements, eight random codewords and zero grinding. We ran the two relations in separate cohorts on one Apple M1 worker. Within each cohort, a block used one fixture and round, and we varied the execution order of its five circuits across blocks. We used the five RFC 8032 test keys for the first relation and five public roots for the second, each in three rounds. Each circuit used a distinct transcript domain, fresh proof randomness and the same synthetic request fields. We checked the public key and, where applicable, the commitment against independent reference bytes and verified the decoded proof. For the RFC proofs we changed a key byte, flipped the encoded sign and substituted another fixture key. For the committed-root proofs we also changed the commitment, destination or nonce. The verifier rejected these changes in every trial. Table~\ref{tab:q144} gives per-circuit medians. For a percentage change we first compare the two observations within each block, then take the median over the 15 blocks.
+
+\begin{table}[htbp]\centering\small
+\caption{Matched Q144 arithmetic comparison. Each entry is the median of 15 trials. Proving excludes witness generation and setup. Verification uses a prepared key and a decoded proof.}\label{tab:q144}
+\begin{tabular}{@{}lrrrrr@{}}\toprule
+Circuit & Main cols. & Constraints & Proof (B) & Prove (ms) & Verify (ms)\\\midrule
+\multicolumn{6}{@{}l}{RFC 8032}\\
+Complete Edwards & 2,860 & 7,131 & 2,993,737 & 853.3 & 23.4\\
+Torsion coset & 2,219 & 6,715 & 2,427,337 & 699.8 & 20.6\\
+Reflected windows & 2,219 & 6,715 & 2,424,329 & 705.6 & 21.4\\
+Packed complete Edwards & 1,875 & 4,986 & 2,363,721 & 630.0 & 20.2\\
+Packed reflected windows & 1,427 & 4,501 & 1,920,329 & 530.2 & 17.6\\
+\midrule
+\multicolumn{6}{@{}l}{Committed-root}\\
+Complete Edwards & 2,860 & 9,515 & 2,995,337 & 934.4 & 25.3\\
+Torsion coset & 2,219 & 9,099 & 2,430,217 & 703.8 & 21.7\\
+Reflected windows & 2,219 & 9,099 & 2,427,849 & 709.8 & 21.7\\
+Packed complete Edwards & 1,875 & 6,314 & 2,362,953 & 672.8 & 21.2\\
+Packed reflected windows & 1,427 & 5,829 & 1,921,161 & 522.4 & 18.9\\
+\bottomrule\end{tabular}\end{table}
+
+For standard RFC 8032 key derivation, replacing complete Edwards addition with the torsion-coset chord on the unpacked layouts reduced proof size by a paired median of 18.93\%. Removing the torsion offset at the same width changed size by $-0.31\%$ (smaller in nine of 15 pairs). With the common packing applied to both arithmetic choices, reflected windows reduced proof size by 18.74\% (15 of 15 pairs), proving time by 17.20\% (14 of 15), and native verification time by 13.66\% (13 of 15). These are measurements on a shared M1 host.
+
+On the committed-root relation, the packed reflected-window circuit gave smaller proofs in all 15 pairs (paired median reduction 18.74\%) and faster proving in 14 pairs (18.87\%). Changing only the unpacked chord's starting coset reduced size by a paired median of 0.07\%. Packing the same direct chord reduced size by 20.95\% in this cohort and by 20.85\% in the earlier committed-root cohort. The \evidencefile{scripts/q144.py}{paired data analysis} also reports witness generation, setup, decoding and whole-process peak memory for both relations.
+
+\begin{table}[htbp]\centering\small
+\caption{Our four circuits for the same committed-root relation at Q32. Each column gives the median of 15 trials on one M1 worker (five roots, three rounds).}\label{tab:q32}
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Curve circuit & Main columns & Proof (B) & Prove (ms) & Verify (ms)\\\midrule
+Complete Edwards & 2,860 & 668,377 & 688.0 & 13.9\\
+Torsion-coset chord & 2,219 & 529,113 & 583.8 & 12.2\\
+Reflected windows & 2,219 & 527,673 & 665.8 & 12.7\\
+Reflected windows, packed & 1,427 & 400,697 & 535.0 & 10.2\\\bottomrule
+\end{tabular}\end{table}
+
+Q32 denotes the lighter 32-query FRI profile at rate $1/8$ over a degree-four KoalaBear extension. For Table~\ref{tab:q32}, all four arms use the same five inputs, 63 signed windows and Q32 hiding parameters. Each layout fixes its own transcript domain. We paired trials by root and round before calculating percentage changes. The torsion-coset chord saved 20.8\% in bytes. At the same width, switching to reflected windows changed size by $-0.2\%$ and did not give a consistent speed gain. Packing that direct trace saved a further 24.0\%. From complete Edwards to the packed trace the paired median reduction was 40.0\%.
+
+\subsection{Curve arithmetic on the RFC relation}
+
+\paragraph{Extended Edwards and affine chords.} Both arms of the deterministic comparison against Jaguste publish the RFC key, a 32-byte message $M$, and $\SHA(M\parallel S)$ for the private 32-byte seed $S$. They use the same hash and verifier backend. The public digest itself lets anyone check a candidate seed for that message, even without the proof. Only this benchmark adds the digest to the key-derivation statement. On the pinned Binius64 revision 487127b4, one M1 worker, rate $1/8$ and eight samples per arm, the median proof time was 649.8~ms for extended Edwards and 467.1~ms for the translated signed affine circuit, a 28.1\% reduction. Verification fell from 324.9 to 283.4~ms, process RSS from 1,025 to 803~MiB, and bytes from 354,576 to 350,240. The \evidencefile{measurements/rfc/matrix.jsonl}{recorded comparison} uses the peer's width-six implementation and the signed affine circuit uses width five. The 28.1\% measures the combined changes in arithmetic and window width. The proof wrapper's 96-bit query-phase target covers one subargument. In a separate matched width-four Plonky3 control with SHA-512 commitments, the degree-eight KoalaBear extension, rate $1/16$, and 144 queries, translated affine saved a median 570,432~B on M1 and 565,952~B on EPYC over complete affine Edwards (15 pairs per host).
+
+Removing the torsion offset on an otherwise identical circuit isolates the first theorem. Across 90 Binius64 proofs at widths 3, 4 and 5, both starts produced 350,576, 350,208 and 350,240~B respectively. At width four both used 3,637 integer multiplications; the direct version used four fewer ANDs. Across 60 Plonky3 proofs both starts used a $512\times2{,}219$ trace and 6,715 constraints. Median paired changes (direct minus translated) were $+2{,}112$ and $+2{,}560$~B on M1 and EPYC. No stable speedup from removing the offset was observed. For this ordinary RFC relation, the direct 2,219-column Q144 circuit verified in 24.2 ms on an AMD EPYC Genoa Linux VM and 20.5 ms on M1 (medians of 15).
+
+\paragraph{Signed versus ordinary unsigned Ed25519.}
+Changing the digit encoding changes costs even with the direct start in both circuits. At width four Binius64 uses 3,637 IMULs in each circuit. Moving from signed to unsigned reduces ANDs from 14,044 to 13,918 but doubles binary multiplications from 3,748 to 7,496. At rate $1/8$ the five fresh RFC proofs per arm measured 350,208 versus 350,240~B. Across widths three through six the unsigned circuit crossed a private-word padding boundary at widths three and six. Timings on this shared host did not give a common winner across widths.
+
+On Plonky3 the width-four unsigned AIR uses nine fewer constraints (6,706 versus 6,715). Its fixed columns increase from 524 to 972 while both main traces have 2,219 columns. Over \evidencefile{measurements/rfc/unsigned.jsonl}{six paired RFC runs} at $H=512$, rate $1/16$ and 144 queries, unsigned proofs were larger in every pair. The median paired increase was 274,816~B. In one decoded pair, 448 additional fixed columns cost 258,048~B at the queried rows and 14,336~B at the extension-field opening. The remaining difference comes from the particular openings. A seventh pair exercised a synthetic seed with 16 zero windows. The comparison explains what the signed representation buys on this AIR even when clamping already makes every nonzero unsigned addition regular.
+
+\begin{center}\small
+\begin{tabular}{lrrrrr}\toprule
+Width four, M1 & Trials & Proof (B) & Prove (ms) & Public verify (ms) & Prover RSS (MiB)\\\midrule
+Binius64, signed &5&350,208&2,401&590&796\\
+Binius64, unsigned &5&350,240&2,461&678&788\\
+Plonky3, signed &6&2,426,729&704&20.72&222\\
+Plonky3, unsigned &6&2,699,625&741&22.43&254\\\bottomrule
+\end{tabular}
+\end{center}
+The 467.1~ms series used ThinLTO, width five, a translated circuit with a different reduction gadget, and the deterministic digest. The 2,401~ms series used the ordinary release build, width four, the zero-remainder gadget and an RFC public key and a synthetic public request whose destination and nonce are bound in the transcript. The 2,034.9~ms series below used the release build and the width-five committed-root relation. The cohorts ran in separate sessions on a shared M1. They do not isolate the effect of the build profile on proving time.
+
+Entries are per-arm medians. A difference of medians can differ from the median of matched differences. All rows use separately timed public verification. Binius64 uses the published RFC seeds, and the six Plonky3 pairs include one fresh repeat of the first RFC seed. The two backends have different proof parameters.
+
+\subsection{The complete committed-root statement on three backends}
+
+In the earlier cross-backend cohort we proved the same committed-root statement using the five roots from Table~\ref{tab:q144}. Plonky3 and WHIR~\cite{whir} expose the commitment followed by the key as 96 public byte values. Binius64 exposes four key words followed by eight commitment words. Each row gives the median of 15 trials. The Binius64 row uses revision \texttt{487127b4}, which has a known privacy issue (Section~\ref{sec:security}). This row measures its cost.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}\toprule
+Full relation & Proof (B) & Prove (ms) & Verify (ms)\\\midrule
+Plonky3 FRI, Q32 & 400,697 & 535.0 & 10.2\\
+Plonky3 FRI, Q144 & 1,920,521 & 544.8 & 18.3\\
+Binius64 & 350,240 & 2,034.9 & 564.1\\
+WHIR & 1,525,296 & 3,797.6 & 34.5\\\bottomrule
+\end{tabular}
+\end{center}
+
+Both Plonky3 profiles and WHIR use the 1,427-column direct AIR. Binius64 uses five-bit signed windows and the integer gadget. Proving excludes witness construction and setup. Plonky3 verifies a decoded proof with a prepared key. Binius64 reads proof bytes with a prepared verifier. WHIR includes decoding in a fresh verifier process, with public setup timed separately. The Q32 and Q144 Plonky3 profiles use KoalaBear extensions of degrees four and eight, Keccak and SHA-512, and rates $1/8$ and $1/16$, respectively. Q32 uses binary folds, final polynomial length one, 16-bit grinding at each of the commit and query stages, four salt elements and four random codewords. Q144 uses zero grinding. Binius64 targets 96 bits for its FRI query term. WHIR requests 129 bits for a subprotocol. The \evidencefile{measurements/README.md}{matched records and configurations} give the individual settings and timing boundaries.
+
+\section{Security and limitations}\label{sec:security}
+
+Knowledge of a final scalar gives no historical ownership distinction after a discrete logarithm becomes feasible. A seed proof asks for \emph{some} compatible preimage. For Ed25519 the $2^{251}$ possible pruned integers map injectively into the subgroup since two equal keys would differ by a multiple of $8\ell$. After discrete-log recovery, ideal generic quantum search for one high-entropy target has scale $2^{125.5}$ evaluations. A low-entropy mnemonic can impose a smaller search ceiling.
+
+\paragraph{Classical estimates.} For $Q$ independent uniform queries and an agreement fraction $\alpha$, the classical query term is $\alpha^Q$~\cite{frisecurity}, with exponent $-Q\log_2\alpha$. The following reference values use the nominal code rate before finite-length correction or grinding. The three columns substitute $(1+\rho)/2$, $\sqrt{\rho}$ and $\rho$ for $\alpha$, respectively, at code rate $\rho$.
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Query profile & Rate & Unique decoding & Johnson limit & Capacity limit\\\midrule
+Plonky3 Q32  & $1/8$  & 26.56 & 48  & 96\\
+Plonky3 Q144 & $1/16$ & 131.41 & 288 & 576\\
+Binius64 Q116 & $1/8$ & 96.29 & 174 & 348\\\bottomrule
+\end{tabular}
+\end{center}
+For the measured Plonky3 shapes the hiding trace has $k=1{,}024$ rows and two opening rotations. The finite-length unique-decoding calculation uses $\rho^+=(k+2)/(k/\rho)$, giving 26.55 and 131.38 bits before grinding. Q32's 16 query-grinding bits bring its classical query term to 42.55 bits. Its 16 commit-grinding bits apply to a different round. Binius64 chooses 116 queries from its nominal unique-decoding formula. Dao, Kominers and Thaler give list-decoding and agreement bounds beyond the Johnson radius under a sufficiently large characteristic~\cite{dkt}. We use the Johnson column only as a reference value. The capacity column is an idealized comparison. General capacity conjectures have counterexamples~\cite{crites,randomwords}. Protocol-level soundness must also account for commitments, batching and Fiat--Shamir.
+
+Applied to our 5,829-constraint committed-root AIR, Plonky3 0.8.0 gives the following classical estimates in bits after combining its modeled terms, including grinding. The last column uses the estimator's conjectural random-words model~\cite{randomwords,p3model}. The \evidencefile{scripts/security/README.md}{pinned estimator and inputs} reproduce these values for the stock argument. The batch-combination term limits both random-words estimates and the Q144 finite list-decoding estimate. The low-degree test limits the other three entries.
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}\toprule
+Compact AIR & Unique decoding & Finite list decoding & Random-words conjecture\\\midrule
+Q32 & 42.55 & 63.95 & 98.24\\
+Q144 & 131.38 & 210.37 & 221.21\\\bottomrule
+\end{tabular}
+\end{center}
+
+We also ran the estimator on each of the ten measured Q144 AIRs (five per relation). All had maximum degree four, eight quotient chunks and a 1,024-row hiding trace. The number of batched functions varied from 3,536 to 6,664. The low-degree test limited the classical unique-decoding estimate to 131.38 bits in every arm. The binding term under finite list decoding was batch combination, yielding 209.46--210.37 bits. The \evidencefile{scripts/security/estimates.json}{per-circuit inputs and model outputs} identify the terms for each layout.
+
+\paragraph{Binius64 padding.} The historical Binius64 arithmetic comparison uses revision 487127b4. The upstream authors report a privacy failure for its zero-knowledge BaseFold rounds. Their proposed revision 6fee9c76 reserves $Q+1$ random coordinates in each round containing a private oracle, where $Q$ is the number of test queries~\cite{issues}. A public-only round reserves zero. Let $C_r$ be the end of the last occupied interval and $L_r$ the old padded round length. With the schedule and query count fixed, a private round doubles precisely when $C_r+Q=L_r$. A doubling of one round does not imply a doubling of total proof bytes.
+
+On the same public fixture, fresh proofs with the direct Ed25519 circuit at rate $1/8$ measured 350,208~B on both revisions. With $Q=116$, the three round lengths were $2^{15},2^{17},2^{17}$. Each private pad increased by one. The \evidencefile{measurements/rfc/padding.jsonl}{matched padding study} records verification on both revisions.
+
+The extra coordinate supplies residual randomness for an individual unopened column under the stated evaluation and nonzero folding-challenge conditions. The full view also includes other openings, authentication paths and the outer Spartan transcript. Its distribution under adaptive challenges, the probability of exceptional challenges, and composition with the hash and randomness implementations require separate analysis. Successful proofs measure compatibility and cost.
+
+\paragraph{Knowledge and privacy.} A quantum knowledge claim requires an extractor for the measured transcript, including the query sampler, openings, batching, and Fiat--Shamir transform. A zero-knowledge claim also requires a simulator for the joint distribution of openings, commitments and challenges. A classical query estimate or a successful verification supplies neither argument. Our benchmarks use public test seeds. Using a proof to authorize a key change would additionally require binding the request to its destination and nonce and ruling out forgery after observing an honest proof~\cite{simext}.
+
+\paragraph{Reproducibility.} The \evidencefile{CLAIMS.md}{artifact} provides the Lean files, timing boundaries, per-trial measurements and scripts for reproducing the tables. Readers can rerun Lean and recompute the statistics from the released observations. Rebuilding the measured circuits, generating fresh proofs and independently verifying them require the private prover and verifier implementations.
+
+\section{Discussion and conclusion}
+
+The reflected-window theorem explains why a clamped scalar, with the specified tables and order, can be multiplied using ordinary affine chords entirely within the prime-order subgroup. Its contribution is the removal of the torsion offset. The RFC comparison isolates these effects. Replacing the complete Edwards formula with a chord reduced proof size even when both circuits used the same packing techniques. The coset and subgroup starts gave similar proof sizes at the same width. In both relations the circuit derives the signing scalar internally. The required witness remains a compatible seed or root even if a discrete-log algorithm recovers the scalar from the public key.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\section*{Use of generative AI}
+
+The human project lead posed the RFC-clamping hypothesis, questioned the need for the torsion offset, and set comparison and release priorities. ChatGPT contributed to research planning and interpretation. Codex generated mathematical arguments and Lean proofs, wrote and integrated circuit code, ran benchmarks, audited stored receipts and drafted the manuscript. Claude Opus proposed and challenged mathematical arguments and checked implementations using independent small models. These are computational contributions.
+
+\end{minipage}\par
+\clearpage
+\begin{thebibliography}{99}
+\linespread{1.0}\small\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}\setlength{\parskip}{0pt}
+\bibitem{anza} Anza. \href{https://github.com/anza-xyz/cryptography/blob/6b4630be7045243c1ada48e2982e510579ae9359/experimental/ed25519-pokos/readme.md}{Ed25519 Proof of Knowledge of Seed, experimental specification}, revision 6b4630be.
+\bibitem{rfc8032} S. Josefsson and I. Liusvaara. \href{https://www.rfc-editor.org/rfc/rfc8032}{Edwards-Curve Digital Signature Algorithm (EdDSA)}, RFC 8032, January 2017, Sections 5.1.2, 5.1.5 and 7.1.
+\bibitem{rfc7748} A. Langley, M. Hamburg and S. Turner. \href{https://www.rfc-editor.org/rfc/rfc7748.html\#section-4.1}{Elliptic Curves for Security}, RFC 7748, Section 4.1, 2016.
+\bibitem{twisted} D. J. Bernstein, P. Birkner, M. Joye, T. Lange and C. Peters. \href{https://eprint.iacr.org/2008/013}{Twisted Edwards Curves}, AFRICACRYPT 2008, Theorem 3.2(i).
+\bibitem{rational} A. Faz-Hernandez et al. \href{https://www.rfc-editor.org/rfc/rfc9380.html\#appendix-D.1}{Hashing to Elliptic Curves}, RFC 9380, Appendix D.1, 2023.
+\bibitem{zkposp} V. Botta, M. Pospieszalski, E. Ragnoli and J. Ranvier. \href{https://eprint.iacr.org/2026/1508}{ZKPoSP: Post-Quantum Zero-Knowledge Proofs for Hierarchical Deterministic Wallets}, ePrint 2026/1508. \href{https://americanfortress.io/documents/ZKPoSP-Post-Quantum-Zero-Knowledge-Proofs-HD-Wallets.pdf}{Author manuscript dated 4 December 2026}, Sections 4.1--4.2.
+\bibitem{pqchain} F. Baldimtsi, K. Chalkias, A. Roy and M. Sedaghat. Post-Quantum Readiness in EdDSA Chains. \href{https://eprint.iacr.org/2025/1368}{ePrint 2025/1368}, FC 2026. \href{https://github.com/SoundnessLabs/pqchain/tree/598cdff516c3086487a173d7d9f9af2830e04a32}{PQChain implementation}.
+\bibitem{jaguste} R. Jaguste. \href{https://github.com/rahuljaguste/pq-edDSA/tree/7f7642b075e08122a1e35df38f332c255c4871e6}{pq-edDSA, revision 7f7642b0}. Its \href{https://github.com/rahuljaguste/binius64/tree/251d595bae1e70aed119d4f08b4eff9d4db01dd7}{Binius64 fork, revision 251d595b}.
+\bibitem{joye} M. Joye and M. Tunstall. \href{https://marcjoye.github.io/papers/JT09exprecoding.pdf}{Exponent Recoding and Regular Exponentiation Algorithms}. AFRICACRYPT 2009.
+\bibitem{bignat} A. Ozdemir, R. Wahby, B. Whitehat and D. Boneh. \href{https://eprint.iacr.org/2019/1494}{Scaling Verifiable Computation Using Efficient Set Accumulators}, 2019/1494.
+\bibitem{gnark} Consensys gnark. \href{https://github.com/Consensys/gnark/commit/ecbe3700}{Emulated GLV torsion-offset implementation}, November 2026. \href{https://github.com/Consensys/gnark/security/advisories/GHSA-4g5f-3gmm-9q87}{Implementation advisory}.
+\bibitem{zcash} D. Hopwood et al. \href{https://zips.z.cash/protocol/protocol.pdf}{Zcash Protocol Specification}. \href{https://github.com/zcash/zips/blob/1c3631b9/protocol/protocol.tex}{Source revision 1c3631b9}, affine Montgomery arithmetic and its distinct-$x$ index-range theorem.
+\bibitem{russon} A. Russon. \href{https://www.sstic.org/media/SSTIC2020/SSTIC-actes/exploiting_dummy_codes_in_elliptic_curve_cryptogra/SSTIC2020-Article-exploiting_dummy_codes_in_elliptic_curve_cryptography_implementations-russon.pdf}{Exploiting Dummy Codes in Elliptic Curve Cryptography Implementations}, SSTIC 2020, Appendix D.
+\bibitem{halo2} Zcash. The Halo2 Book. \href{https://zcash.github.io/halo2/design/gadgets/ecc/fixed-base-scalar-mul.html}{Fixed-base scalar multiplication} and \href{https://zcash.github.io/halo2/design/gadgets/ecc/addition.html}{elliptic-curve addition}.
+\bibitem{comb} Bitcoin Core. \href{https://github.com/bitcoin-core/secp256k1/blob/813a75ea98aa5fde3956951114bdab0000e7d66d/src/ecmult_gen_impl.h}{libsecp256k1 fixed-base comb}.
+\bibitem{issues} Binius64. \href{https://github.com/binius-zk/binius64/issues/1988}{FRI query-phase security}, \href{https://github.com/binius-zk/binius64/pull/2539}{folding/oracle changes}, and \href{https://github.com/binius-zk/binius64/pull/2542}{ZK padding proposal}. Status checked 5 December 2026.
+\bibitem{frisecurity} A. R. Block and P. R. Tiwari. \href{https://eprint.iacr.org/2024/1161}{On the Concrete Security of Non-interactive FRI}, ePrint 2024/1161.
+\bibitem{crites} E. Crites and A. Stewart. \href{https://eprint.iacr.org/2025/2046}{On Reed--Solomon Proximity Gaps Conjectures}, ePrint 2025/2046.
+\bibitem{randomwords} B. Diamond and A. Gruen. \href{https://eprint.iacr.org/2025/2010}{On the Distribution of the Distances of Random Words}, ePrint 2025/2010.
+\bibitem{dkt} Q. Dao, S. D. Kominers and J. Thaler. \href{https://eprint.iacr.org/2026/2056}{Reed--Solomon Codes Beyond Johnson: Efficient Decoding and Smaller Cryptographic Proofs}, ePrint 2026/2056.
+\bibitem{p3model} Plonky3. \href{https://docs.rs/p3-security/0.8.0/p3_security/fri/index.html}{FRI security estimator, version 0.8.0}.
+\bibitem{simext} Q. Dao and P. Grubbs. \href{https://eprint.iacr.org/2023/494}{Spartan and Bulletproofs are Simulation-Extractable (for Free!)}, Section 3.
+\bibitem{whir} G. Arnon, A. Chiesa, G. Fenzi and E. Yogev. \href{https://eprint.iacr.org/2024/1586}{WHIR: Reed--Solomon Proximity Testing with Super-Fast Verification}, ePrint 2024/1586.
+\bibitem{p3tool} Plonky3 contributors. \href{https://github.com/Plonky3/Plonky3/tree/a21e3ed42905040ad49c519e402f018381c12d0c}{Plonky3 polynomial IOP toolkit} and \href{https://github.com/Plonky3/Plonky3/tree/a21e3ed42905040ad49c519e402f018381c12d0c/koala-bear}{KoalaBear field implementation}, version 0.8.0.
+\bibitem{biniusimpl} Binius64 contributors. \href{https://github.com/binius-zk/binius64/tree/487127b4af96f5d0c0bf2c960fcd0c706ef13b11}{Binius64 proof system, revision 487127b4}.
+\end{thebibliography}
+\end{document}
