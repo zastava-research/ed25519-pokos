@@ -62,32 +62,24 @@ This holds for unequal widths, including a short last window. Set $C=2^{254}+2^{
 \begin{theorem}[Reflected window]\label{thm:reflected}
 Start at $[C]B$. Partition bits 3 through 253 of an RFC-pruned scalar into positive-width contiguous windows and process them least significant first. Use the fixed odd-multiple tables above, deriving the index and sign from the same constrained digit bits. In the scaled Montgomery model below, both operands of every chord and their sum are finite, and the two abscissae differ. This includes a single window covering all free bits.
 \end{theorem}
-\emph{Proof.} Let $i$ be the first bit of the current window, $t=2^{i-3}$, $R=2^w$, and $0\le u<t$ the unsigned lower prefix. At $t=1,u=0$ the coefficient is $C$. Write the current coefficient and the signed increment for digit $j$ as
+\emph{Proof.} Let the current window start at bit $s$, have width $w$ and unsigned digit $d$. Put $t=2^{s-3}$ and $R=2^w$. The processed low bits form the prefix $u=k\bmod t$, so the unsigned contribution of all earlier windows is $8u$. Summing their corrections only up to the boundary at $s$ leaves $2^{s-1}-4$. The current accumulator coefficient is therefore
 \[
- n=N(t,u)=2^{254}+2^{253}-4t+8u,\qquad m=4t(2j+1-R).
+ n=C+8u-(2^{s-1}-4)=C+8u-(4t-4)=2^{254}+2^{253}-4t+8u=:N(t,u).
 \]
-Set $T'=tR$. Expanding both signs gives
+At the first window $t=1$ and $u=0$, so $n=C$. With signed increment $m=4t(2d+1-R)$ and updated prefix radix $t'=tR$, we obtain
 \[
- n+m=N(T',u+tj),\qquad n-m=N(T',u+t(R-1-j)).
+ n+m=N(t',u+td),\qquad n-m=N(t',u+t(R-1-d)).
 \]
-The first identity advances the actual accumulator and proves its invariant by induction. The second advances the \emph{reflected} digit in the same window. In either case the new prefix $v$ lies between $0$ and $(t-1)+t(R-1)=T'-1$. Its coefficient therefore satisfies
+The first identity advances the actual accumulator and proves its invariant by induction. The second advances the \emph{reflected} digit in the same window. In either case the new prefix $v$ lies between $0$ and $(t-1)+t(R-1)=t'-1$. Its coefficient therefore satisfies
 \[
- 2^{254}+2^{253}-4T'\ \le N(T',v)\le\
- 2^{254}+2^{253}+4T'-8 .
+ 2^{254}+2^{253}-4t'\ \le N(t',v)\le\
+ 2^{254}+2^{253}+4t'-8 .
 \]
-Since $2\le T'\le2^{251}$, we have $4T'\le2^{253}$. Both $n+m$ and $n-m$ are in $[2^{254},2^{255}-8]$ and both are multiples of eight, as $T'$ is even. A multiple of the odd order $\ell$ in this interval would also be a multiple of $\operatorname{lcm}(8,\ell)=8\ell>2^{255}$. Hence neither coefficient vanishes modulo $\ell$.
+Since $2\le t'\le2^{251}$, we have $4t'\le2^{253}$. Both $n+m$ and $n-m$ are in $[2^{254},2^{255}-8]$ and both are multiples of eight, as $t'$ is even. A multiple of the odd order $\ell$ in this interval would also be a multiple of $\operatorname{lcm}(8,\ell)=8\ell>2^{255}$. Hence neither coefficient vanishes modulo $\ell$.
 
-In group terms the actual sum is finite, and $[n]B$ is neither $[m]B$ nor its inverse. The initial point is finite since $5\ell<C<6\ell$; every later accumulator is a previous sum. The table point is finite because $0<|2j+1-R|\le 2^{251}-1<\ell$ and its power-of-two weight is invertible modulo $\ell$. On the Weierstrass model two finite points with equal abscissa are equal or inverse. This rules out a zero slope denominator. At the final boundary $T'=2^{251}$ the actual prefix gives $N(T',k)=2^{254}+8k=a$.\hfill$\square$
+In group terms the actual sum is finite, and $[n]B$ is neither $[m]B$ nor its inverse. The initial point is finite since $5\ell<C<6\ell$; every later accumulator is a previous sum. The table point is finite because $0<|2d+1-R|\le 2^{251}-1<\ell$ and its power-of-two weight is invertible modulo $\ell$. On the Weierstrass model two finite points with equal abscissa are equal or inverse. This rules out a zero slope denominator. At the final boundary $t'=2^{251}$ the actual prefix gives $N(t',k)=2^{254}+8k=a$.\hfill$\square$
 
-\paragraph{An unsigned control.} Start instead at $[2^{254}]B$ and add $[j2^i]B$ for each nonzero unsigned digit. A zero digit leaves the accumulator unchanged.
-\begin{lemma}[Unsigned nonzero windows]\label{lem:unsigned}
-Start at $[2^{254}]B$ and process the unsigned windows least significant first. With the layout and digit bounds of Theorem~\ref{thm:reflected}, every nonzero digit gives finite operands of distinct abscissae and a finite sum.
-\end{lemma}
-\emph{Proof.} In the notation above the coefficients are $n=2^{254}+8u$ and $m=8tj$. For $j>0$, $0<m<2^{254}\le n$ and $u+tj<tR\le2^{251}$. Thus $n-m$ and $n+m$ are positive multiples of eight below $2^{255}<8\ell$. The same divisibility and bounds give finite inputs and output. For $j=0$ the specified operation is the identity on the accumulator.\hfill$\square$
-
-The control needs a way to hold the state on zero. A circuit can select a fixed nonzero dummy on this branch, compute a valid candidate and select the old accumulator. The dummy must also be regular for every prefix reaching that branch. Choosing the first nonzero digit of that same window satisfies the lemma. A signed window always executes a chord. For width $w$ the number of distinct nonzero magnitudes in its table is $2^{w-1}$, compared with $2^w-1$ distinct nonzero entries for unsigned digits. The physical table width depends on how the backend implements selection.
-
-\paragraph{Worked example.} Scale the top bit down to 7, keep three low zeros, and use two windows of width two. In a cyclic subgroup of order $37$, consider $192=128+0\cdot8+2\cdot32$. The signed start is $C=128+64-4=188$. At each row the last two columns give the actual sum and the virtual difference used to check regularity.
+\paragraph{Worked example with signed windows.} Scale the top bit down to 7, keep three low zeros, and use two windows of width two. In a cyclic subgroup of order $37$, consider $192=128+0\cdot8+2\cdot32$. The signed start is $C=128+64-4=188$. At each row the last two columns give the actual sum and the virtual difference used to check regularity.
 \begin{center}
 \begin{tabular}{lrrrr}\toprule
 Window & $n$ & $m$ & $n+m$ & $n-m$\\\midrule
@@ -95,7 +87,17 @@ Bits 3--4, digit 0 &188&$-12$&176&200\\
 Bits 5--6, digit 2 &176&16&192&160\\\bottomrule
 \end{tabular}
 \end{center}
-All four tested values are positive multiples of eight below $8\cdot37$. In the unsigned computation the first row holds the start at 128 and the second adds 64. Both output the point with coefficient 192.
+All four tested values are positive multiples of eight below $8\cdot37$.
+
+\paragraph{An unsigned control.} Start instead at $[2^{254}]B$ and add $[d2^s]B$ for each nonzero unsigned digit. A zero digit leaves the accumulator unchanged.
+\begin{lemma}[Unsigned nonzero windows]\label{lem:unsigned}
+Start at $[2^{254}]B$ and process the unsigned windows least significant first. With the layout and digit bounds of Theorem~\ref{thm:reflected}, every nonzero digit gives finite operands of distinct abscissae and a finite sum.
+\end{lemma}
+\emph{Proof.} In the notation above the coefficients are $n=2^{254}+8u$ and $m=8td$. For $d>0$, $0<m<2^{254}\le n$ and $u+td<t'\le2^{251}$. Thus $n-m$ and $n+m$ are positive multiples of eight below $2^{255}<8\ell$. The same divisibility and bounds give finite inputs and output. For $d=0$ the specified operation is the identity on the accumulator.\hfill$\square$
+
+In the worked example above, the first unsigned digit is zero, so the accumulator coefficient stays at 128. The second window adds 64, giving the same final coefficient of 192 as the signed computation.
+
+The control needs a way to hold the state on zero. A circuit can select a fixed nonzero dummy on this branch, compute a valid candidate and select the old accumulator. The dummy must also be regular for every prefix reaching that branch. Choosing the first nonzero digit of that same window satisfies the lemma. A signed window always executes a chord. For width $w$ the number of distinct nonzero magnitudes in its table is $2^{w-1}$, compared with $2^w-1$ distinct nonzero entries for unsigned digits. The physical table width depends on how the backend implements selection.
 
 \paragraph{Independent construction.} For the translated loop put $S_0=T+[C]B$, $Q_i=[e_i2^{s_i-1}]B$ and $S_{i+1}=S_i+Q_i$. The endpoint is $T+[a]B$. Its proof of regularity is geometric and can apply with different scalar intervals.
 
@@ -123,7 +125,7 @@ Here $[a]B$ is a finite nonidentity member of the odd-order subgroup. On Edwards
 
 \paragraph{Scope of the input condition.}
 
-For an even-stride progression $b+2gx$, $0\le x<W=2^k$, the same argument gives the two post-operation values $b+2g((W-T)/2+v)$, with $T$ the new prefix radix and $0\le v<T$. Thus either sign gives a member of the progression after a nonempty prefix. The initial coefficient $b+g(W-1)$ lies outside the progression for $g>0$ and even $W$. Its nonvanishing modulo the group order and that of the table entries must be checked separately. Ed448 illustrates the boundary: its pruned set contains four times its odd subgroup order. Even an admissible nonidentity output can have a reflected last window that equals this multiple.
+For an even-stride progression $b+2gx$, $0\le x<W=2^k$, the same argument gives the two post-operation values $b+2g((W-t')/2+v)$, with $t'$ the updated prefix radix and $0\le v<t'$. Thus either sign gives a member of the progression after a nonempty prefix. The initial coefficient $b+g(W-1)$ lies outside the progression for $g>0$ and even $W$. Its nonvanishing modulo the group order and that of the table entries must be checked separately. Ed448 illustrates the boundary: its pruned set contains four times its odd subgroup order. Even an admissible nonidentity output can have a reflected last window that equals this multiple.
 
 \section{Circuit construction}\label{sec:circuit}
 
