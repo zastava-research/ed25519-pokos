@@ -10,11 +10,15 @@
 
 The [native builder](native/build.py) needs Python 3.12+, Rust with Cargo, a linker and POSIX patch. See the [Plonky3 lockfile](native/plonky3/Cargo.lock), [Binius64 Git revision](native/binius/Cargo.toml) and [WHIR patch and licenses](native/whir/README.md). Builds fetch public dependencies unless the cache is complete and `--offline` is set. No checkout of the original research workspace is needed.
 
-To reproduce the PDF, build with the pinned toolchain and TeX bundle, using UTC and the recorded source date.
+Tectonic includes the input name in the PDF identifier. To reproduce the exact bytes of the v0.2.0 PDF, use the original job name in a temporary directory with the pinned toolchain and TeX bundle.
 
 ```sh
 mkdir -p build
-TZ=UTC SOURCE_DATE_EPOCH=1796688000 tectonic --outdir build paper/ed25519.tex
+work=$(mktemp -d)
+cp paper/ed25519-pokos.tex "$work/ed25519.tex"
+TZ=UTC SOURCE_DATE_EPOCH=1796688000 tectonic --outdir "$work" "$work/ed25519.tex"
+mv "$work/ed25519.pdf" build/ed25519-pokos.pdf
+cmp paper/ed25519-pokos.pdf build/ed25519-pokos.pdf
 ```
 
 [Measured native profiles](measurements/README.md) · [RFC environments](measurements/rfc/README.md)

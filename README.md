@@ -1,6 +1,6 @@
 # Efficient Seed-Knowledge Circuits for Ed25519: Exception-Free Affine Windows
 
-[Paper](paper/ed25519.pdf) · [Prover and verifier](native/README.md) · [Lean proofs](formal/) · [Benchmarks](measurements/README.md) · [Source at v0.2.0](https://github.com/zastava-research/ed25519-pokos/tree/v0.2.0)
+[Paper](paper/ed25519-pokos.pdf) · [Prover and verifier](native/README.md) · [Lean proofs](formal/) · [Benchmarks](measurements/README.md) · [Source at v0.2.0](https://github.com/zastava-research/ed25519-pokos/tree/v0.2.0)
 
 We prove that an Ed25519 circuit can use an ordinary affine chord at every step of a signed fixed-base multiplication. The reflected-window theorem combines RFC 8032 clamping with a specific starting point and contiguous windows processed from low to high bits. Every chord has a nonzero denominator, and the accumulator stays in the prime-order subgroup without a torsion offset.
 
@@ -49,7 +49,7 @@ python3 -I scripts/anza.py
 python3 -I measurements/rfc/check.py
 ```
 
-[Classical estimator](scripts/security/README.md) · [Paper source](paper/ed25519.tex) · [Tool versions and PDF build](DEPENDENCIES.md)
+[Classical estimator](scripts/security/README.md) · [Paper source](paper/ed25519-pokos.tex) · [Tool versions and PDF build](DEPENDENCIES.md)
 
 ## License
 
