@@ -2,7 +2,7 @@
 
 ## Matched Q144 arithmetic studies
 
-Run `python3 -I scripts/q144.py` from the repository root. The RFC 8032 trials take a 32-byte signing seed and prove derivation of its encoded public key. The Anza trials start from a root, check its commitment and derive the signing seed under a separate domain label. Use `--relation rfc8032` or `--relation committed-root` to report one experiment. The script pairs trials separately within each relation. [RFC 8032 records](rfc-q144-arithmetic.jsonl) · [Anza committed-root records](q144-arithmetic.jsonl)
+Run `python3 -I scripts/q144.py` from the repository root. The RFC 8032 trials take a 32-byte signing seed and prove derivation of its encoded public key. The committed-root trials start from a root, check its commitment and derive the signing seed under a separate domain label. Use `--relation rfc8032` or `--relation committed-root` to report one experiment. The script pairs trials separately within each relation. [RFC 8032 records](rfc-q144-arithmetic.jsonl) · [Anza committed-root records](q144-arithmetic.jsonl)
 
 Within each experiment every circuit processes the same five fixtures in three rounds. Q144 uses 144 queries, rate 1/16, the degree-eight KoalaBear extension, tagged SHA-512, zero grinding, nine salt elements and eight random codewords. Each row identifies the blinded proof, records honest verification and lists the named controls that rejected. The RFC circuit uses 145 active rows for one SHA-512 compression, the windows and their endpoint, then pads to 512 rows. The stock hiding budget requires the larger domain for these parameters. The circuit exposes the 32-byte encoded public key. Its verifier recomputed the preprocessed commitment and rejected a changed y-coordinate bit, a changed sign bit and another fixture's key. The 512-row committed-root circuit exposes 96 public bytes and exercised twelve rejection controls, including changed commitments, keys, destinations and nonces.
 
@@ -19,11 +19,11 @@ Per-layout medians over 15 measurements on one Apple M1 thread.
 | RFC 8032 | Reflected | 2,424,329 | 705.6 | 21.40 | 227.9 |
 | RFC 8032 | Complete Edwards, packed | 2,363,721 | 630.0 | 20.24 | 271.4 |
 | RFC 8032 | Reflected, packed | 1,920,329 | 530.2 | 17.58 | 208.8 |
-| Anza committed root | Complete Edwards | 2,995,337 | 934.4 | 25.30 | 354.6 |
-| Anza committed root | Torsion coset | 2,430,217 | 703.8 | 21.70 | 287.9 |
-| Anza committed root | Reflected | 2,427,849 | 709.8 | 21.70 | 289.8 |
-| Anza committed root | Complete Edwards, packed | 2,362,953 | 672.8 | 21.20 | 280.6 |
-| Anza committed root | Reflected, packed | 1,921,161 | 522.4 | 18.90 | 223.0 |
+| Committed root | Complete Edwards | 2,995,337 | 934.4 | 25.30 | 354.6 |
+| Committed root | Torsion coset | 2,430,217 | 703.8 | 21.70 | 287.9 |
+| Committed root | Reflected | 2,427,849 | 709.8 | 21.70 | 289.8 |
+| Committed root | Complete Edwards, packed | 2,362,953 | 672.8 | 21.20 | 280.6 |
+| Committed root | Reflected, packed | 1,921,161 | 522.4 | 18.90 | 223.0 |
 
 Median paired changes from complete Edwards additions to reflected chords, before and after the shared packing optimizations. Each cell gives the median percentage change and the number of lower measurements out of 15.
 
@@ -31,8 +31,8 @@ Median paired changes from complete Edwards additions to reflected chords, befor
 | --- | --- | ---: | ---: | ---: |
 | RFC 8032 | Unpacked | −19.02% (15/15) | −17.53% (15/15) | −11.73% (13/15) |
 | RFC 8032 | Packed | −18.74% (15/15) | −17.20% (14/15) | −13.66% (13/15) |
-| Anza committed root | Unpacked | −18.99% (15/15) | −22.76% (15/15) | −13.64% (14/15) |
-| Anza committed root | Packed | −18.74% (15/15) | −18.87% (14/15) | −11.76% (14/15) |
+| Committed root | Unpacked | −18.99% (15/15) | −22.76% (15/15) | −13.64% (14/15) |
+| Committed root | Packed | −18.74% (15/15) | −18.87% (14/15) | −11.76% (14/15) |
 
 ## Earlier measurements of the Anza committed-root relation
 
@@ -47,7 +47,7 @@ Run `python3 -I scripts/anza.py` from the repository root. The [trial records](a
 | binius-direct | Direct five-bit signed windows and the folded integer gadget, SHA-256, rate 1/8 and 96-bit FRI query-phase target. The verifier reads transcript bytes after setup. |
 | whir-packed | Masked sumcheck and salted WHIR over a compact 1,427-column layout, KoalaBear degree eight, SHA-512, starting rate 1/4, four-variable folds and zero grinding. The 129-bit target concerns a subprotocol. Verification includes decoding in a fresh process, with public setup timed separately. |
 
-Proving excludes witness construction and setup. Bytes denote the bincode object for FRI, the Binius64 proof transcript or the compact WHIR format. Each digest identifies the measured trial. This release permits statistical replay of the observations. [Historical RFC comparisons](rfc/README.md)
+Proving excludes witness construction and setup. Bytes denote the bincode object for FRI, the Binius64 proof transcript or the compact WHIR format. Each digest identifies the measured trial. Use the [native programs](../native/README.md) for fresh trials. The historic `anza` prefix identifies the statement from revision 6b4630be. All measured circuits in these tables are ours. [Historical RFC comparisons](rfc/README.md)
 
 ### Packing the direct circuit in the earlier cohort
 

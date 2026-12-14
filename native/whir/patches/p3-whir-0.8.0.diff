@@ -1,0 +1,261 @@
+diff -ruN a/src/pcs/zk/adapter.rs b/src/pcs/zk/adapter.rs
+--- a/src/pcs/zk/adapter.rs
++++ b/src/pcs/zk/adapter.rs
+@@ -183,3 +183,49 @@
+         verifier.verify(proof, commitment, &claims, challenger)
+     }
+ }
++
++// A requested linear form has one public target. Its individual summands are private.
++impl<EF, F, Dft, MT, Challenger, R> HidingWhirPcs<EF, F, Dft, MT, Challenger, R>
++where
++    F: TwoAdicField + PrimeField64,
++    EF: ExtensionField<F> + TwoAdicField,
++    Dft: TwoAdicSubgroupDft<F>,
++    MT: Mmcs<F>,
++    Challenger: FieldChallenger<F> + GrindingChallenger<Witness = F> + CanSampleUniformBits<F> + CanObserve<MT::Commitment>,
++    R: CryptoRng + Send + Sync,
++    StandardUniform: Distribution<EF> + Distribution<F>,
++{
++    fn bind_form(&self, terms: &[(Point<EF>, EF)], value: EF, challenger: &mut Challenger) {
++        challenger.observe(F::from_u32(0x4c46_3031));
++        // observe_claims encodes the arity, term count, ordered points and weights.
++        observe_claims::<F, EF, _>(challenger, terms, self.config.num_variables);
++        challenger.observe_algebra_element(value);
++    }
++
++    /// The caller has already observed this commitment in the opening challenger.
++    pub fn open_linear_form(
++        &self, data: HidingWhirProverData<F, EF, MT>, terms: &[(Point<EF>, EF)], value: EF,
++        challenger: &mut Challenger,
++    ) -> Result<ZkWhirProof<F, EF, MT>, WhirConfigError> {
++        self.config.validate_initial_claims(terms.len())?;
++        self.bind_form(terms, value, challenger);
++        let mut rng = StdRng::from_rng(&mut *self.rng.lock());
++        HidingWhirProver::new(&self.config, &self.dft, &self.mmcs)
++            .prove_inner(data, terms, challenger, &mut rng, Some(value))
++    }
++
++    /// Authenticate a caller-derived public covector and its single field value.
++    pub fn verify_linear_form(
++        &self, cap: &MT::Commitment, proof: &ZkWhirProof<F, EF, MT>, terms: &[(Point<EF>, EF)],
++        value: EF, challenger: &mut Challenger,
++    ) -> Result<(), ZkVerifierError> {
++        if proof.evals.as_slice() != [value] {
++            return Err(ZkVerifierError::LinearTargetMismatch);
++        }
++        check_claim_arity(terms, self.config.num_variables)?;
++        self.observe_commitment(cap, challenger);
++        self.bind_form(terms, value, challenger);
++        HidingWhirVerifier::new(&self.config, &self.mmcs)
++            .verify_inner(proof, cap, terms, challenger, Some(value))
++    }
++}
+diff -ruN a/src/pcs/zk/base_case/verifier.rs b/src/pcs/zk/base_case/verifier.rs
+--- a/src/pcs/zk/base_case/verifier.rs
++++ b/src/pcs/zk/base_case/verifier.rs
+@@ -253,25 +253,14 @@
+             height: code.domain_size,
+             width: 1,
+         }];
+-        let fresh_rows = self.verify_rows(
+-            fresh_main_commitment,
+-            &fresh_main_dims,
+-            &positions,
+-            &proof.fresh_main_openings,
+-            1,
+-            "fresh main",
+-        )?;
+-        for ((&position, source_value), fresh_row) in
+-            positions.iter().zip(&source_values).zip(fresh_rows)
+-        {
+-            // Enc(f*, r*)(z): re-encode the reveal at this position.
+-            let blinded_value =
+-                code.evaluate_at(position, &proof.blinded_message, &proof.blinded_randomness);
+-            if blinded_value != fresh_row[0] + gamma * *source_value {
+-                return Err(BaseCaseZkError::SourceSpotCheckFailed { position });
+-            }
+-        }
+ 
++        let implicit = proof.fresh_main_openings.rows.is_empty();
++        let fresh_rows: Vec<_> = positions.iter().zip(&source_values).map(|(&position,&value)| {
++            vec![code.evaluate_at(position, &proof.blinded_message, &proof.blinded_randomness) - gamma*value]
++        }).collect();
++        self.authenticate_reconstructed(fresh_main_commitment, &fresh_main_dims, &positions,
++            &proof.fresh_main_openings, &fresh_rows, implicit, "fresh main")?;
++
+         // Check 5: mask spot checks at t_zk positions per group.
+         //
+         // Same equation as check 4, per group member i and position y:
+@@ -304,38 +293,36 @@
+                 "carried mask",
+             )?;
+             // s'_i(y) for every member i: rows of the fresh blind.
+-            let fresh_rows = self.verify_rows(
+-                &proof.fresh_mask_commitments[group_index],
+-                &dims,
+-                &positions,
+-                &pair.fresh,
+-                group.width,
+-                "fresh mask",
+-            )?;
+-            // Evaluation domain of the mask code over the extension field.
++
+             let mask_gen = EF::two_adic_generator(log2_strict_usize(group.shape.domain_size));
+             let blinded = &proof.blinded_masks[mask_offset..mask_offset + group.width];
+-            for ((&position, carried_row), fresh_row) in
+-                positions.iter().zip(carried_rows).zip(fresh_rows)
+-            {
+-                // The field point behind position y.
+-                let point = mask_gen.exp_u64(position as u64);
+-                for ((blinded, &carried), &fresh) in blinded.iter().zip(carried_row).zip(fresh_row)
+-                {
+-                    // Enc(xi*_i, r*_i)(y): re-encode member i's reveal.
+-                    let blinded_value = padded_ood_t1(point, &blinded.message, &blinded.randomness);
+-                    if blinded_value != fresh + gamma * carried {
+-                        return Err(BaseCaseZkError::MaskSpotCheckFailed {
+-                            group: group_index,
+-                            position,
+-                        });
+-                    }
+-                }
+-            }
++            let fresh_rows: Vec<_> = positions.iter().zip(carried_rows).map(|(&position,carried)| {
++                let x = mask_gen.exp_u64(position as u64);
++                blinded.iter().zip(carried).map(|(blind,&v)| {
++                    padded_ood_t1(x, &blind.message, &blind.randomness) - gamma*v
++                }).collect()
++            }).collect();
++            self.authenticate_reconstructed(&proof.fresh_mask_commitments[group_index], &dims,
++                &positions, &pair.fresh, &fresh_rows, implicit, "fresh mask")?;
+             mask_offset += group.width;
+         }
+ 
+         Ok(())
++    }
++
++    /// Authenticate terminal fresh rows under their own root. An empty row vector
++    /// denotes the implicit encoding. Salts and the path are always transmitted.
++    fn authenticate_reconstructed(
++        &self, commitment: &MT::Commitment, dimensions: &[Dimensions], positions: &[usize],
++        opening: &SharedProofOpening<EF, MT::MultiProof>, rows: &[Vec<EF>], implicit: bool,
++        kind: &'static str,
++    ) -> Result<(), BaseCaseZkError> {
++        if implicit != opening.rows.is_empty() || (!implicit && opening.rows != rows) {
++            return Err(BaseCaseZkError::MerkleVerificationFailed { kind });
++        }
++        let views: Vec<_> = rows.iter().map(|row| vec![row.as_slice()]).collect();
++        self.extension_mmcs.verify_multi_batch(commitment, dimensions, positions, &views, &opening.proof)
++            .map_err(|_| BaseCaseZkError::MerkleVerificationFailed { kind })
+     }
+ 
+     /// Verifies one extension multi-opening of the expected row width.
+diff -ruN a/src/pcs/zk/prover/mod.rs b/src/pcs/zk/prover/mod.rs
+--- a/src/pcs/zk/prover/mod.rs
++++ b/src/pcs/zk/prover/mod.rs
+@@ -150,6 +150,20 @@
+     where
+         F: PrimeField64,
+     {
++        self.prove_inner(prover_data, claims, challenger, rng, None)
++    }
++
++    pub(super) fn prove_inner<R: CryptoRng>(
++        &self,
++        prover_data: HidingWhirProverData<F, EF, MT>,
++        claims: &[(Point<EF>, EF)],
++        challenger: &mut Challenger,
++        rng: &mut R,
++        linear_target: Option<EF>,
++    ) -> Result<ZkWhirProof<F, EF, MT>, WhirConfigError>
++    where
++        F: PrimeField64,
++    {
+         let config = self.config;
+         // The claim budget is a configuration check, so it runs before the driver seeds.
+         //
+@@ -165,17 +179,17 @@
+         let mut transcript = ZkWhirProverTranscript::<Challenger, F, EF>::new(challenger, shape);
+ 
+         // Claimed evaluations
+-        let claimed_evals: Vec<EF> = claims.iter().map(|(_, eval)| *eval).collect();
++        let claimed_evals: Vec<EF> = linear_target.map_or_else(|| claims.iter().map(|(_, x)| *x).collect(), |x| alloc::vec![x]);
+ 
+         // Initial relation: claims batched by powers of alpha.
+         //
+         //     W = sum_i alpha^i eq(z_i, .)        claim = sum_i alpha^i v_i
+         let alpha: EF = transcript.initial_batching();
+-        let coeffs: Vec<EF> = alpha.powers().collect_n(claims.len());
+-        let mut claim = EF::ZERO;
++        let coeffs: Vec<EF> = if linear_target.is_some() { claims.iter().map(|(_, w)| *w).collect() } else { alpha.powers().collect_n(claims.len()) };
++        let mut claim = linear_target.unwrap_or(EF::ZERO);
+         for ((point, eval), coeff) in claims.iter().zip(&coeffs) {
+             assert_eq!(point.num_variables(), num_variables);
+-            claim += *coeff * *eval;
++            if linear_target.is_none() { claim += *coeff * *eval; }
+         }
+ 
+         // Build the weight and evaluation polynomials in SIMD-packed form
+diff -ruN a/src/pcs/zk/verifier/mod.rs b/src/pcs/zk/verifier/mod.rs
+--- a/src/pcs/zk/verifier/mod.rs
++++ b/src/pcs/zk/verifier/mod.rs
+@@ -35,6 +35,8 @@
+ /// Failure modes of the HVZK-WHIR verifier.
+ #[derive(Debug, PartialEq, Eq, Error)]
+ pub enum ZkVerifierError {
++    #[error("incorrect public linear target")]
++    LinearTargetMismatch,
+     /// The initial alpha batch cannot reach the requested security level.
+     #[error(
+         "initial claim combination of {num_claims} claims is below the {security_level}-bit target"
+@@ -217,6 +219,20 @@
+     where
+         F: PrimeField64,
+     {
++        self.verify_inner(proof, commitment, claims, challenger, None)
++    }
++
++    pub(super) fn verify_inner(
++        &self,
++        proof: &ZkWhirProof<F, EF, MT>,
++        commitment: &MT::Commitment,
++        claims: &[(Point<EF>, EF)],
++        challenger: &mut Challenger,
++        linear_target: Option<EF>,
++    ) -> Result<(), ZkVerifierError>
++    where
++        F: PrimeField64,
++    {
+         let config = self.config;
+         config.validate_initial_claims(claims.len()).map_err(|_| {
+             ZkVerifierError::InitialClaimsBelowTarget {
+@@ -270,7 +286,7 @@
+         // A rejection leaves the driver mid-description.
+         //
+         // Release it before the error travels out.
+-        match self.replay(&mut transcript, proof, commitment, claims) {
++        match self.replay(&mut transcript, proof, commitment, claims, linear_target) {
+             Ok(()) => {
+                 transcript.finish();
+                 Ok(())
+@@ -290,6 +306,7 @@
+         proof: &ZkWhirProof<F, EF, MT>,
+         commitment: &MT::Commitment,
+         claims: &[(Point<EF>, EF)],
++        linear_target: Option<EF>,
+     ) -> Result<(), ZkVerifierError>
+     where
+         F: PrimeField64,
+@@ -300,10 +317,9 @@
+         // Initial relation: claims batched by powers of alpha.
+         let alpha: EF = transcript.initial_batching();
+         let mut source = SourceClaim::new();
+-        let mut target = EF::ZERO;
++        let mut target = linear_target.unwrap_or(EF::ZERO);
+         for ((point, eval), coeff) in claims.iter().zip(alpha.powers()) {
+-            source.push_eq(point.clone(), coeff);
+-            target += coeff * *eval;
++            if linear_target.is_some() {source.push_eq(point.clone(), *eval);} else {source.push_eq(point.clone(), coeff); target += coeff * *eval;}
+         }
+         let mut masks = VerifierMasks::new();
+ 

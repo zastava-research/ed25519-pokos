@@ -1,7 +1,9 @@
 Rights for this edition
 
-The MIT License below applies to the original Lean files, Python analysis
-scripts and their software documentation. Copyright in the manuscript
+The MIT License below applies to the original Lean, Rust and Python code and
+its software documentation. Dependencies retain their original terms.
+The p3-whir patch carries the upstream MIT OR Apache-2.0 terms. See
+native/whir/patches for both notices. Copyright in the manuscript
 (PDF and TeX) and any copyright in the measurement datasets are reserved
 to their respective rightsholders. This edition grants no additional
 license for the manuscript or datasets. Previously granted permissions

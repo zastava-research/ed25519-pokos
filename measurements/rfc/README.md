@@ -1,6 +1,6 @@
 # Historical RFC 8032 circuit comparisons
 
-Run `python3 check.py` in this directory to recompute the paper's historical comparisons from 288 recorded trials using Python's standard library. The checker reads the measurements, pairs observations within the indicated cohort and checks the published numbers. Generating and verifying fresh proofs requires the private implementations.
+Run `python3 check.py` in this directory to recompute the paper's historical comparisons from 288 recorded trials using Python's standard library. The checker reads the measurements, pairs observations within the indicated cohort and checks the published numbers. The [native programs](../../native/README.md) run our circuits. The guide also covers the alternate padding pin. The third-party peer is documented by its original measurements.
 
 | File | Recorded population | Comparison |
 |---|---|---|

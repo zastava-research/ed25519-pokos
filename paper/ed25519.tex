@@ -11,8 +11,8 @@
 \newcommand{\SHA}{\operatorname{SHA512}}
 \newcommand{\enc}{\operatorname{enc}}
 \newcommand{\artifact}[1]{\texttt{\detokenize{#1}}}
-% Pinned tag for the coordinated manuscript and evidence release.
-\providecommand{\ArtifactRoot}{https://github.com/zastava-research/ed25519-pokos/blob/v0.1.0/}
+% The main branch contains the circuit sources alongside the paper.
+\providecommand{\ArtifactRoot}{https://github.com/zastava-research/ed25519-pokos/blob/main/}
 \makeatletter
 \newcommand{\evidencefile}[2]{\hyper@linkurl{#2}{\ArtifactRoot\detokenize{#1}}}
 \makeatother
@@ -21,7 +21,7 @@
 \title{Efficient Seed-Knowledge Circuits for Ed25519\\[3pt]{\large Exception-Free Affine Windows}}
 
 \author{Yugo Fujii\\\small Zastava Research\\\small\href{mailto:yuu5fujii@gmail.com}{yuu5fujii@gmail.com}}
-\date{8 December 2026}
+\date{14 December 2026}
 \begin{document}
 \maketitle
 \begin{center}\textbf{Predominantly AI-generated work}\end{center}
@@ -41,6 +41,8 @@ An Ed25519 public key identifies a point $P=[a]B$. If an adversary can compute d
 A major source of circuit cost is proving the multiplication $[a]B$ when the proof system uses a different field from the curve. A short affine addition formula is available, but a zero denominator would invalidate a step. We ask whether the restricted set of RFC scalars, together with a choice of tables and accumulation order, can guarantee that every step is regular.
 
 Baldimtsi et al.\ have already built end-to-end proofs for EdDSA seeds~\cite{pqchain}, and Jaguste implements the RFC relation in Binius64~\cite{jaguste}. Botta et al.\ use a reusable key-derivation proof and a separate proof for each signed message in hierarchical deterministic wallets~\cite{zkposp}.
+
+Anza's Ed25519 PoKoS implementation~\cite{anzapokos} proves public-key derivation in circuit using complete twisted Edwards addition and 64 signed radix-16 windows that admit zero digits. Its AIR has 457 committed columns and 1,024 rows, with fixed-base tables in periodic columns. We study when nonzero odd digits allow an ordinary affine chord at every window.
 
 \paragraph{Prior arithmetic.} Signed recoding and fixed comb tables are established~\cite{joye,comb}. Sapling uses disjoint coefficient ranges, Halo~2 adjusts fixed-base tables, and gnark uses an off-subgroup offset in a variable-base construction~\cite{zcash,halo2,gnark}. Russon's odd-signed transposed comb also rules out exceptional additions under its own hypotheses~\cite{russon}. Here the new argument exploits the specific clamped range and contiguous bits of an RFC 8032 scalar. The chord formula itself is classical.
 
@@ -171,7 +173,7 @@ On a chord row let $d_j$ be the byte residual before carries and $c_j$ its signe
 \]
 Each carry uses at most ten base-four digits and a bias below $2^{20}$, so $|c_j|<2^{20}$. Each wrapped convolution has 32 byte products with weights at most 38. Even counting two convolutions, four byte terms and both carries, the absolute residual is bounded by $2\cdot32\cdot38\cdot255^2+4\cdot255+(19+256)2^{20}=446{,}500{,}220<2^{29}$. This is below half the KoalaBear modulus, so equality to zero in the base field implies integer equality on each chord limb. Multiplying the limb equations by $256^j$ and summing cancels internal carries and gives $\sum_{j=0}^{31} d_j256^j=(2^{255}-19)c_{31}$.
 
-The \evidencefile{scripts/carry_bounds.py}{standalone interval check} uses the digit widths and biases transcribed from the measured compact AIR. An independent code review matched all 96 entries against the private circuit source. It checks all 96 carry positions in the three chord equations and reuses the first two carry chains for the two endpoint equations. With the full representable carry ranges, byte-valued public inputs and the fixed tables, its largest absolute residual bound over these 160 limb equations is $270{,}915{,}908$, below half the KoalaBear modulus $2{,}130{,}706{,}433$. Incoming coordinates come from the fixed start or the preceding range-checked output. The bound covers every satisfying digit assignment, including noncanonical advice.
+The \evidencefile{scripts/carry_bounds.py}{standalone interval check} uses the digit widths and biases transcribed from the measured compact AIR. An independent code review matched all 96 entries against the measured circuit source. It checks all 96 carry positions in the three chord equations and reuses the first two carry chains for the two endpoint equations. With the full representable carry ranges, byte-valued public inputs and the fixed tables, its largest absolute residual bound over these 160 limb equations is $270{,}915{,}908$, below half the KoalaBear modulus $2{,}130{,}706{,}433$. Incoming coordinates come from the fixed start or the preceding range-checked output. The bound covers every satisfying digit assignment, including noncanonical advice.
 
 \paragraph{Existence of honest carries.} Take canonical representatives for an honest chord or endpoint computation. Its residual $D=\sum_{j=0}^{31} d_j 256^j$ is a multiple $hp$. Thus $D+19h=2^{255}h$. For $j<31$, $19h+\sum_{i=0}^j d_i256^i$ is divisible by $256^{j+1}$, since both later terms and $2^{255}h$ are divisible by this power. Starting with $19h$, add each byte residual and divide by 256 at each of the first 31 positions. The last division by 128 returns $h$, exactly the required cyclic carry. The interval check propagates canonical operand ranges, including the signed table ordinate, through these divisions. All 96 chord carries and 64 endpoint uses fit their assigned slots. Together with the integer lift above, this gives completeness and soundness for these five carry equations under the stated input and table conditions.
 
@@ -198,7 +200,9 @@ Write $E(S)$ for the canonical RFC 8032 public key derived from a 32-byte signin
 
 The first relation applies to an existing public key when the holder retains its signing seed or can reproduce it from a wallet backup. In the second, a private 32-byte root $\mathrm{root}$ supplies both the signing seed $D(\mathrm{root})$ and a 64-byte public commitment $H_c(\mathrm{root})$. Let $H$ be SHA-512 and let $L_d,L_c$ be the ASCII strings \texttt{ed25519-pokos/derive-sk/v1} and \texttt{ed25519-pokos/commit/v1}, each right-padded with zeroes to 32 bytes. Then $D(\mathrm{root})=H(L_d\parallel \mathrm{root})[0{:}32]$ takes the first 32 digest bytes, and $H_c(\mathrm{root})=H(L_c\parallel \mathrm{root})$ uses the full digest. The public key $E(D(\mathrm{root}))$ and the ordinary key $E(\mathrm{root})$ correspond to different derivations. A policy relying on a historical commitment also needs an authenticated record associating that commitment with the account.
 
-Anza proposed the committed-root relation in its public experimental specification~\cite{anza}. Its interim crate at revision \texttt{6b4630be} proves the hash derivations and authenticates the envelope with an external Ed25519 signature. Public-key derivation lies outside its circuit. We independently implemented the in-circuit public-key derivation specified for the full relation. We used Anza's interim code to generate reference outputs for five roots. All three of our backends reproduced the commitment and key bytes for every input. The benchmarks below measure our circuits. The specification separately describes an end-to-end prototype for which the cited revision supplies no implementation.
+Our committed-root relation follows Anza's experimental specification~\cite{anza}. Its interim crate at \texttt{6b4630be} proves the hash derivations and authenticates the envelope with an external Ed25519 signature. We independently implemented the in-circuit key derivation. For five roots, all three backends matched the interim crate's reference commitments and keys byte for byte.
+
+Anza's later implementation~\cite{anzapokos} commits directly to the signing seed $S$, derives $E(S)$ in circuit and binds a 32-byte context in the transcript. It omits the intermediate derivation $D$. Both sides of the complete Edwards versus affine chord comparison in Section~\ref{sec:measure} are our own implementations.
 
 \section{Experimental evaluation}\label{sec:measure}
 
@@ -317,7 +321,7 @@ The extra coordinate supplies residual randomness for an individual unopened col
 
 \paragraph{Knowledge and privacy.} Post-quantum knowledge soundness requires that an extractor can recover a compatible seed or root from a quantum prover whose acceptance probability exceeds the knowledge error. Applying a backend theorem here requires its hypotheses to cover the actual query sampler, commitments, openings, batching and Fiat--Shamir transcript. The measured Plonky3 profiles use hiding FRI, and the WHIR profile uses masked sumcheck and salted commitments. For end-to-end zero knowledge, the verifier’s full view, including the joint openings, must be simulatable from the public statement alone. Our benchmarks use public test seeds. Using a proof to authorize a key change would additionally require binding the request to its destination and nonce and ruling out forgery after observing an honest proof~\cite{simext}.
 
-\paragraph{Reproducibility.} The \evidencefile{CLAIMS.md}{artifact} provides the Lean files, timing boundaries, per-trial measurements and scripts for reproducing the tables. Readers can rerun Lean and recompute the statistics from the released observations. Rebuilding the measured circuits, generating fresh proofs and independently verifying them require the private prover and verifier implementations.
+\paragraph{Reproducibility.} The \evidencefile{CLAIMS.md}{artifact} provides Lean lemmas, timing boundaries, per-trial measurements and analysis scripts. The \evidencefile{native/README.md}{native code} generates fresh proofs for the Plonky3 controls, Binius64 and WHIR and verifies them in separate processes using public inputs. Historical hardware timings and third-party baselines are documented in the records.
 
 \section{Discussion and conclusion}
 
@@ -356,5 +360,6 @@ The human project lead posed the RFC-clamping hypothesis, questioned the need fo
 \bibitem{whir} G. Arnon, A. Chiesa, G. Fenzi and E. Yogev. \href{https://eprint.iacr.org/2024/1586}{WHIR: Reed--Solomon Proximity Testing with Super-Fast Verification}, ePrint 2024/1586.
 \bibitem{p3tool} Plonky3 contributors. \href{https://github.com/Plonky3/Plonky3/tree/a21e3ed42905040ad49c519e402f018381c12d0c}{Plonky3 polynomial IOP toolkit} and \href{https://github.com/Plonky3/Plonky3/tree/a21e3ed42905040ad49c519e402f018381c12d0c/koala-bear}{KoalaBear field implementation}, version 0.8.0.
 \bibitem{biniusimpl} Binius64 contributors. \href{https://github.com/binius-zk/binius64/tree/487127b4af96f5d0c0bf2c960fcd0c706ef13b11}{Binius64 proof system, revision 487127b4}.
+\bibitem{anzapokos} Anza and contributors. Ed25519 PoKoS, \href{https://github.com/solana-program/ed25519-pokos-program/blob/b86c9a2c86524e8c0c9f8e23f3acafb2061ac20b/air/README.md}{AIR and fixed-base tables} and \href{https://github.com/solana-program/ed25519-pokos-program/blob/b86c9a2c86524e8c0c9f8e23f3acafb2061ac20b/prover/src/lib.rs}{prover statement}, revision b86c9a2c, 14 December 2026.
 \end{thebibliography}
 \end{document}

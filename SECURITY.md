@@ -1,5 +1,9 @@
 # Security scope
 
+**Unaudited research software. Use the public test vectors only.** Never use wallet seeds or confidential data. The Binius64 prover deliberately pins historical revision `487127b4` for comparison. Its zero-knowledge BaseFold rounds have a known privacy failure. Do not rely on that build for secrecy.
+
+The [native checks](native/README.md) test honest proofs and selected changes to public values, requests and witnesses. They establish neither extraction nor zero knowledge. The parsers are for local test files. The Q32 profile is a low-security cost control.
+
 Sections 2–4 of the [paper](paper/ed25519.pdf) specify what the circuits check. In the RFC 8032 relation, a private signing seed produces the public key through hashing, pruning, fixed-base multiplication and canonical encoding. In the committed-root relation the seed is derived using a domain label, and the proof also binds a public commitment to the original root. A verifier accepting external public-key bytes must check canonical encoding. The reflected-window proof and Lean files establish specific arithmetic and integer properties under their stated hypotheses. [Formalization and evidence](CLAIMS.md)
 
 ## Classical estimates and quantum security
