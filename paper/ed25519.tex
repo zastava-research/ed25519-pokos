@@ -11,8 +11,8 @@
 \newcommand{\SHA}{\operatorname{SHA512}}
 \newcommand{\enc}{\operatorname{enc}}
 \newcommand{\artifact}[1]{\texttt{\detokenize{#1}}}
-% The main branch contains the circuit sources alongside the paper.
-\providecommand{\ArtifactRoot}{https://github.com/zastava-research/ed25519-pokos/blob/main/}
+% Pin all evidence links to the release evaluated in this paper.
+\providecommand{\ArtifactRoot}{https://github.com/zastava-research/ed25519-pokos/blob/v0.2.0/}
 \makeatletter
 \newcommand{\evidencefile}[2]{\hyper@linkurl{#2}{\ArtifactRoot\detokenize{#1}}}
 \makeatother
@@ -321,7 +321,7 @@ The extra coordinate supplies residual randomness for an individual unopened col
 
 \paragraph{Knowledge and privacy.} Post-quantum knowledge soundness requires that an extractor can recover a compatible seed or root from a quantum prover whose acceptance probability exceeds the knowledge error. Applying a backend theorem here requires its hypotheses to cover the actual query sampler, commitments, openings, batching and Fiat--Shamir transcript. The measured Plonky3 profiles use hiding FRI, and the WHIR profile uses masked sumcheck and salted commitments. For end-to-end zero knowledge, the verifier’s full view, including the joint openings, must be simulatable from the public statement alone. Our benchmarks use public test seeds. Using a proof to authorize a key change would additionally require binding the request to its destination and nonce and ruling out forgery after observing an honest proof~\cite{simext}.
 
-\paragraph{Reproducibility.} The \evidencefile{CLAIMS.md}{artifact} provides Lean lemmas, timing boundaries, per-trial measurements and analysis scripts. The \evidencefile{native/README.md}{native code} generates fresh proofs for the Plonky3 controls, Binius64 and WHIR and verifies them in separate processes using public inputs. Historical hardware timings and third-party baselines are documented in the records.
+\paragraph{Reproducibility.} The \evidencefile{CLAIMS.md}{artifact v0.2.0} provides Lean lemmas, timing boundaries, per-trial measurements and analysis scripts. The \evidencefile{native/README.md}{native code} generates fresh proofs for the Plonky3 controls, Binius64 and WHIR and verifies them in separate processes using public inputs. Historical hardware timings and third-party baselines are documented in the records.
 
 \section{Discussion and conclusion}
 
